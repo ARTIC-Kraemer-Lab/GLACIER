@@ -272,8 +272,14 @@ export async function runWorkflow(
     const nextflowCmd = ['nextflow', ...args.map(shQuote)].join(' ');
     const cmd = envPrefix ? `${envPrefix} ${nextflowCmd}` : nextflowCmd;
 
+    // systemd is not guaranteed inside WSL (e.g. older builds). Ensure the
+    // Docker daemon is running before Nextflow starts any containers; this is
+    // a no-op when Docker is already up.
+    const dockerBootstrap =
+      '{ docker info >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true; } && ';
+
     const bashArgs = [
-      cmd,
+      `${dockerBootstrap}${cmd}`,
       '>',
       shQuote(resolvePath(instancePath, 'stdout.log')),
       '2>',

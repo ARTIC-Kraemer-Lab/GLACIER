@@ -618,6 +618,14 @@ describe('nextflow', () => {
         );
       });
 
+      it('starts the Docker daemon before launching nextflow', async () => {
+        await winRunWorkflow(makeInstance(), {});
+
+        expect(bashCommand()).toContain(
+          '{ docker info >/dev/null 2>&1 || service docker start >/dev/null 2>&1 || true; } && nextflow'
+        );
+      });
+
       it('does not forward extraPaths (host paths are invalid in WSL)', async () => {
         settingsMap.extraPaths = '/opt/docker/bin';
 

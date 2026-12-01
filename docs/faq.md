@@ -16,7 +16,7 @@ You can view and change these paths in **Settings → General**.
 No — Docker is required to run Nextflow pipelines. GLACIER checks for Docker on startup and shows a warning in the Library page if it is not found.
 
 - **macOS / Linux**: Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and ensure the daemon is running.
-- **Windows**: Docker is bundled inside the WSL2 image. Follow the guided setup in **Settings → Environment** to configure WSL2.
+- **Windows**: Docker is bundled inside the WSL image. Follow the guided setup in **Settings → Environment** to configure WSL 2 or later.
 
 ### Can I use GLACIER for workflows that are not from the ARTIC Network?
 
@@ -64,14 +64,14 @@ The Logs tab refreshes every 1 second. For workflows with high-output processes,
 
 ## Environment
 
-### Windows: WSL2 setup fails
+### Windows: WSL 2 or later setup fails
 
-Open **Settings → Environment** and use the guided WSL2 setup buttons:
+Open **Settings → Environment** and use the guided WSL setup buttons:
 
-1. **Install WSL2** — enables the Windows feature.
-2. **Configure WSL2** — downloads Ubuntu 22.04 and installs Java, Docker, Nextflow.
+1. **Install WSL2** — enables the Windows feature and installs the latest WSL release.
+2. **Install Distro** — imports the bundled Ubuntu 24.04 image with Java, Docker and Nextflow.
 
-If this fails, ensure Windows is up to date and virtualization is enabled in your BIOS.
+The setup works whatever the Windows display language. If it fails, ensure Windows is up to date and virtualization is enabled in your BIOS.
 
 ### macOS: "Docker not found"
 

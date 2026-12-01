@@ -89,9 +89,9 @@ async function nextflowStatus_win() {
   if (!wslInfo.exists) {
     return [
       {
-        title: 'Windows Subsystem for Linux (v2)',
+        title: 'Windows Subsystem for Linux (WSL)',
         description:
-          'Windows Subsystem for Linux (WSL) version 2 must be installed for nextflow. This requires administrative rights. After install, restart GLACIER.',
+          'Windows Subsystem for Linux (WSL) 2 or later must be installed for Nextflow. This requires administrative rights. After install, restart GLACIER.',
         status: 'warning',
         actions: [
           {
@@ -102,28 +102,12 @@ async function nextflowStatus_win() {
       }
     ];
   }
-  if (!wslInfo.supportsSystemd) {
+  if (!(await wslCheckDistroAsync())) {
     const versionStr = wslInfo.version ? ` (version ${wslInfo.version})` : '';
     return [
       {
-        title: 'Windows Subsystem for Linux (Update Required)',
-        description: `WSL${versionStr} is installed but does not support systemd. GLACIER requires WSL ${MIN_WSL_SYSTEMD_VERSION} or higher. Run 'wsl --update' or click Update WSL below.`,
-        status: 'warning',
-        actions: [
-          {
-            action: 'update.wsl2',
-            label: 'Update WSL'
-          }
-        ]
-      }
-    ];
-  }
-  if (!(await wslCheckDistroAsync())) {
-    return [
-      {
         title: 'Windows Subsystem for Linux (Configuration)',
-        description:
-          'Window Subsystem for Linux is installed but has not been configured. Configuring will install and configure an appropriate distribution.',
+        description: `Windows Subsystem for Linux${versionStr} is installed but has not been configured. Configuring will install and configure an appropriate distribution.`,
         status: 'warning',
         actions: [
           {
@@ -172,60 +156,60 @@ async function nextflowStatus_win() {
   return status;
 }
 
-const MIN_WSL_SYSTEMD_VERSION = '0.67.6';
-
-function wslCheck() {
-  return checkExecutable('wsl', ['--version']);
-}
-
-function wslVersionCheck(): { version: string; supportsSystemd: boolean } {
-  try {
-    const output = execFileSync('wsl', ['--version'], { encoding: 'utf8' });
-    const clean = output.replace(/\0/g, '');
-    const match = clean.match(/WSL\s+version:\s*(\d+\.\d+\.\d+)/);
-    if (!match) return { version: '', supportsSystemd: false };
-    const version = match[1];
-    const supportsSystemd = compareSemver(version, MIN_WSL_SYSTEMD_VERSION) >= 0;
-    return { version, supportsSystemd };
-  } catch {
-    return { version: '', supportsSystemd: false };
+/**
+ * Extract the WSL package version from `wsl --version` output without relying
+ * on the surrounding English words. The banner is localised, but every locale
+ * shipped by WSL keeps the "WSL" token and the version on the same line (e.g.
+ * "Version WSL : 3.0.5.0", "WSL-Version: 3.0.5.0", "WSL 版本： 3.0.5.0").
+ * `\bWSL\b` deliberately does not match the "WSLg version" line.
+ */
+export function parseWslVersion(output: string): string {
+  const clean = output.replace(/\0/g, '');
+  for (const line of clean.split(/\r?\n/)) {
+    if (!/\bWSL\b/i.test(line)) continue;
+    const match = line.match(/(\d+)\.(\d+)\.(\d+)/);
+    if (match) return `${match[1]}.${match[2]}.${match[3]}`;
   }
+  return '';
 }
 
+function runWsl(args: string[]): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    execFile(
+      'wsl',
+      args,
+      {
+        encoding: 'utf8',
+        maxBuffer: 20 * 1024 * 1024,
+        env: { ...process.env, WSL_UTF8: '1' }
+      },
+      (error, stdout, stderr) => {
+        resolve({
+          ok: !error,
+          output: `${stdout || ''}${stderr || ''}`.replace(/\0/g, '')
+        });
+      }
+    );
+  });
+}
+
+/**
+ * WSL is present if the CLI exits successfully; the version is best-effort and
+ * only used for display. It must never gate installation or workflow runs:
+ * systemd (the old gate) is not required by Nextflow, and the Docker daemon is
+ * started on demand.
+ */
 async function checkWslVersion(): Promise<{
   exists: boolean;
   version: string;
-  supportsSystemd: boolean;
 }> {
-  try {
-    const output = await execFileAsync('wsl', ['--version']);
-    const match = output.match(/WSL\s+version:\s*(\d+\.\d+\.\d+)/);
-    if (!match) return { exists: true, version: '', supportsSystemd: false };
-    const version = match[1];
-    const supportsSystemd = compareSemver(version, MIN_WSL_SYSTEMD_VERSION) >= 0;
-    return { exists: true, version, supportsSystemd };
-  } catch {
-    return { exists: false, version: '', supportsSystemd: false };
+  for (const args of [['--version'], ['--status']]) {
+    const result = await runWsl(args);
+    if (result.ok) {
+      return { exists: true, version: parseWslVersion(result.output) };
+    }
   }
-}
-
-function compareSemver(a: string, b: string): number {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va !== vb) return va - vb;
-  }
-  return 0;
-}
-
-function wslCheckDistro() {
-  // Check if glacier distribution can launch nextflow
-  if (!callExecutable('wsl', ['-d', 'glacier', '--', 'nextflow', '-version'])) {
-    return false;
-  }
-  return true;
+  return { exists: false, version: '' };
 }
 
 function nextflowStatus_unix() {
@@ -455,14 +439,6 @@ function updateWSL2() {
 }
 
 async function installWSL2distro(onProgress?: (msg: string) => void) {
-  const { version, supportsSystemd } = wslVersionCheck();
-  if (!supportsSystemd) {
-    const versionStr = version ? ` (version ${version})` : '';
-    throw new Error(
-      `WSL${versionStr} does not support systemd. GLACIER requires WSL ${MIN_WSL_SYSTEMD_VERSION} or higher. Run 'wsl --update' first.`
-    );
-  }
-
   const { imagePath: bundledImage, searchedPaths } = await getBundledWslImage();
   if (!bundledImage) {
     const searched = searchedPaths.length ? ` Searched: ${searchedPaths.join(', ')}` : '';

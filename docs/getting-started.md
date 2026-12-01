@@ -6,7 +6,7 @@
 
 GLACIER bundles its own Java Runtime Environment and Nextflow, so you do not need to install those separately.
 
-> **Windows users**: GLACIER uses WSL2 under the hood for Nextflow execution. Docker is bundled inside the WSL2 image — you do not need to install Docker Desktop separately. The Settings → Environment tab provides guided setup for installing and configuring WSL2.
+> **Windows users**: GLACIER uses WSL 2 or later for Nextflow execution. Docker is bundled inside the GLACIER WSL image — you do not need to install Docker Desktop separately. The Settings → Environment tab provides guided setup for installing and configuring WSL. This works whatever the Windows display language.
 
 ## Installation
 
