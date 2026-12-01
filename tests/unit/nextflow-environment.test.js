@@ -130,6 +130,7 @@ describe('nextflow-environment', () => {
 
       expect(status).toHaveLength(1);
       expect(status[0].title).toContain('Windows Subsystem for Linux');
+      expect(status[0].description).toContain('WSL) 2 or later');
       expect(status[0].status).toBe('warning');
       expect(status[0].actions).toEqual([{ action: 'install.wsl2', label: 'Install WSL2' }]);
     });
@@ -172,11 +173,32 @@ describe('nextflow-environment', () => {
       expect(status[0].status).toBe('warning');
     });
 
-    it('returns update prompt when wsl version is too old for systemd', async () => {
+    it('parses a French utf-16 banner without picking the WSLg line', async () => {
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
       mockExecFile.mockImplementation((file, args, _options, callback) => {
         if (file === 'wsl' && args[0] === '--version') {
-          callback(null, 'WSL version: 0.60.0\n', '');
+          const nul = String.fromCharCode(0);
+          const text = 'Version WSL : 3.0.5.0\nWSLg version: 1.0.79\n';
+          const utf16 = [...text].map((c) => c + nul).join('');
+          callback(null, utf16, '');
+        } else {
+          callback(new Error('distro not found'), null, '');
+        }
+      });
+      const env = await importEnv();
+
+      const status = await env.nextflowStatus();
+
+      expect(status[0].title).toContain('Configuration');
+      expect(status[0].description).toContain('3.0.5');
+      expect(status[0].description).not.toContain('1.0.79');
+    });
+
+    it('proceeds to configuration for a functional but old WSL (no systemd gate)', async () => {
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      mockExecFile.mockImplementation((file, args, _options, callback) => {
+        if (file === 'wsl' && args[0] === '--version') {
+          callback(null, 'WSL version: 0.50.0\n', '');
         } else {
           callback(new Error('not found'), null, '');
         }
@@ -186,26 +208,87 @@ describe('nextflow-environment', () => {
       const status = await env.nextflowStatus();
 
       expect(status).toHaveLength(1);
-      expect(status[0].title).toContain('Update Required');
-      expect(status[0].status).toBe('warning');
-      expect(status[0].actions).toEqual([{ action: 'update.wsl2', label: 'Update WSL' }]);
+      expect(status[0].title).toContain('Configuration');
+      expect(status[0].description).toContain('0.50.0');
+      expect(status[0].description).not.toContain('systemd');
+      expect(status[0].actions).toEqual([
+        { action: 'install.wsl2.distro', label: 'Install Distro' }
+      ]);
     });
 
-    it('returns update prompt with version when wsl version is too old', async () => {
+    const localisedBanners = [
+      ['en-US', 'WSL version: 3.0.5.0'],
+      ['en-GB', 'WSL version: 3.0.5.0'],
+      ['fr-FR', 'Version WSL : 3.0.5.0'],
+      ['de-DE', 'WSL-Version: 3.0.5.0'],
+      ['es-ES', 'Versión de WSL: 3.0.5.0'],
+      ['pt-BR', 'Versão do WSL: 3.0.5.0'],
+      ['pl-PL', 'Wersja podsystemu WSL: 3.0.5.0'],
+      ['zh-TW', 'WSL 版本： 3.0.5.0'],
+      ['ru-RU', 'Версия WSL: 3.0.5.0'],
+      ['ja-JP', 'WSL バージョン: 3.0.5.0']
+    ];
+
+    it.each(localisedBanners)('detects WSL with a %s version banner', async (_locale, banner) => {
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
       mockExecFile.mockImplementation((file, args, _options, callback) => {
         if (file === 'wsl' && args[0] === '--version') {
-          callback(null, 'WSL version: 0.50.1\n', '');
+          callback(
+            null,
+            `${banner}\nKernel version: 6.18.58.1-1\nWSLg version: 1.0.79\n`,
+            ''
+          );
         } else {
-          callback(new Error('not found'), null, '');
+          callback(new Error('distro not found'), null, '');
         }
       });
       const env = await importEnv();
 
       const status = await env.nextflowStatus();
 
-      expect(status[0].description).toContain('0.50.1');
-      expect(status[0].description).toContain('0.67.6');
+      expect(status[0].title).toContain('Configuration');
+      expect(status[0].title).not.toContain('Update Required');
+      expect(status[0].description).toContain('3.0.5');
+      expect(status[0].description).not.toContain('1.0.79');
+      expect(status[0].description).not.toContain('systemd');
+    });
+
+    it('detects WSL when the version banner is only written to stderr', async () => {
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      mockExecFile.mockImplementation((file, args, _options, callback) => {
+        if (file === 'wsl' && args[0] === '--version') {
+          callback(null, '', 'Version WSL : 3.0.5.0\nWSLg version: 1.0.79\n');
+        } else {
+          callback(new Error('distro not found'), null, '');
+        }
+      });
+      const env = await importEnv();
+
+      const status = await env.nextflowStatus();
+
+      expect(status[0].title).toContain('Configuration');
+      expect(status[0].description).toContain('3.0.5');
+    });
+
+    it('falls back to --status when --version fails', async () => {
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      mockExecFile.mockImplementation((file, args, _options, callback) => {
+        if (file === 'wsl' && args[0] === '--version') {
+          callback(new Error('unsupported'), null, '');
+        } else if (file === 'wsl' && args[0] === '--status') {
+          callback(null, 'Default Version: 2\n', '');
+        } else {
+          callback(new Error('distro not found'), null, '');
+        }
+      });
+      const env = await importEnv();
+
+      const status = await env.nextflowStatus();
+
+      expect(status[0].title).toContain('Configuration');
+      expect(status[0].actions).toEqual([
+        { action: 'install.wsl2.distro', label: 'Install Distro' }
+      ]);
     });
 
     it('proceeds past version check when wsl meets minimum version', async () => {
@@ -408,17 +491,27 @@ describe('nextflow-environment', () => {
       );
     });
 
-    it('install.wsl2.distro fails when wsl version is too old for systemd', async () => {
+    it('install.wsl2.distro imports even when the version banner is not English', async () => {
       Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      const { app } = await import('electron');
+      app.getAppPath.mockReturnValue(tmpHome);
+      const bundledImage = path.join(tmpHome, 'bundle', 'wsl', 'glacier-wsl.tar');
+      fs.mkdirSync(path.dirname(bundledImage), { recursive: true });
+      fs.writeFileSync(bundledImage, 'fake bundled image');
       mockExecFileSync.mockImplementation((cmd, args = []) => {
-        if (cmd === 'wsl' && args[0] === '--version') return 'WSL version: 0.50.0';
-        throw new Error('not found');
+        if (cmd === 'wsl' && args[0] === '--version') return 'Version WSL : 2.7.14.0';
+        return '';
       });
       const env = await importEnv();
 
-      await expect(env.nextflowAction('install.wsl2.distro')).rejects.toThrow(
-        'does not support systemd'
+      const result = await env.nextflowAction('install.wsl2.distro');
+
+      const importCall = mockExecFileSync.mock.calls.find(
+        ([cmd, args]) => cmd === 'wsl' && args[0] === '--import'
       );
+      expect(importCall).toBeDefined();
+      expect(importCall[1][3]).toBe(bundledImage);
+      expect(result).toEqual({ ok: true });
       expect(mockHttpsGet).not.toHaveBeenCalled();
       expect(mockCreateWriteStream).not.toHaveBeenCalled();
     });
@@ -438,6 +531,53 @@ describe('nextflow-environment', () => {
       const env = await importEnv();
 
       await expect(env.nextflowAction('unknown.action')).rejects.toThrow('Unknown Nextflow action');
+    });
+  });
+
+  describe('parseWslVersion', () => {
+    it.each([
+      ['en-US', 'WSL version: 3.0.5.0'],
+      ['fr-FR', 'Version WSL : 3.0.5.0'],
+      ['de-DE', 'WSL-Version: 3.0.5.0'],
+      ['es-ES', 'Versión de WSL: 3.0.5.0'],
+      ['pt-BR', 'Versão do WSL: 3.0.5.0'],
+      ['pl-PL', 'Wersja podsystemu WSL: 3.0.5.0'],
+      ['zh-TW', 'WSL 版本： 3.0.5.0'],
+      ['ru-RU', 'Версия WSL: 3.0.5.0'],
+      ['ja-JP', 'WSL バージョン: 3.0.5.0']
+    ])('extracts the version from a %s banner', async (_locale, banner) => {
+      const env = await importEnv();
+
+      expect(env.parseWslVersion(banner)).toBe('3.0.5');
+    });
+
+    it('ignores the WSLg line when the package line is absent', async () => {
+      const env = await importEnv();
+
+      expect(env.parseWslVersion('Kernel version: 6.18.58.1-1\nWSLg version: 1.0.79')).toBe('');
+    });
+
+    it('skips warning lines that mention WSL but carry no version', async () => {
+      const env = await importEnv();
+
+      expect(env.parseWslVersion('WSL is finishing an upgrade...\nVersion WSL : 2.7.14.0')).toBe(
+        '2.7.14'
+      );
+    });
+
+    it('does not pick an earlier Windows version line', async () => {
+      const env = await importEnv();
+
+      expect(env.parseWslVersion('Windows version: 10.0.26100.1\nVersion WSL : 3.0.5.0')).toBe(
+        '3.0.5'
+      );
+    });
+
+    it('returns an empty string when nothing matches', async () => {
+      const env = await importEnv();
+
+      expect(env.parseWslVersion('')).toBe('');
+      expect(env.parseWslVersion('no version here')).toBe('');
     });
   });
 

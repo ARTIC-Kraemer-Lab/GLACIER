@@ -44,13 +44,13 @@ This tab shows system resource information and provides tools for managing depen
 | **System resources** | CPU cores and total memory detected on your machine. |
 | **Nextflow** | Status check — whether Nextflow is accessible (via the bundled JRE). |
 | **Docker** | Status check — whether Docker is installed and running. |
-| **WSL2** (Windows only) | Guided setup to install or configure the WSL2 glacier distro with Java, Docker, and Nextflow. |
+| **WSL 2 or later** (Windows only) | Guided setup to install or configure the GLACIER WSL distro with Java, Docker, and Nextflow. |
 
 Action buttons on this tab allow you to:
 
 - **Download Docker Desktop** (macOS/Linux) — opens the Docker website.
-- **Install WSL2** (Windows) — enables the WSL2 Windows feature.
-- **Configure WSL2** (Windows) — downloads Ubuntu 22.04, creates the glacier distro, and installs required dependencies.
+- **Install WSL2** (Windows) — enables the WSL Windows feature and installs the latest WSL release.
+- **Install Distro** (Windows) — imports the bundled Ubuntu 24.04 image and its required dependencies.
 
 ## Advanced options
 
