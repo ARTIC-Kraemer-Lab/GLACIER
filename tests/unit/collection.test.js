@@ -341,6 +341,287 @@ describe('Collection', () => {
     });
   });
 
+  describe('catalogue entry configs and remembered parameters', () => {
+    const entry = (overrides = {}) => ({
+      catalogue: 'owner/catalogue-repo',
+      section: 'Section 1',
+      workflow: 'my-workflow',
+      repo: 'owner/repo',
+      version: 'v1.0',
+      ...overrides
+    });
+
+    const entryCatalogue = (workflow, opts = {}) => ({
+      name: opts.name ?? 'Test Catalogue',
+      source: opts.source ?? 'owner/catalogue-repo',
+      base_dir: opts.base_dir,
+      sections: [{ name: 'Section 1', workflows: [workflow] }]
+    });
+
+    it('resolves defaults from the catalogue entry the user clicked', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [
+        entryCatalogue(
+          { name: 'my-workflow', repo: 'owner/repo', parameters: { primer_set: 'BDBV' } },
+          { name: 'Outbreak', source: 'owner/outbreak' }
+        ),
+        entryCatalogue(
+          { name: 'my-workflow', repo: 'owner/repo', parameters: { primer_set: 'SURV' } },
+          { name: 'Surveillance', source: 'owner/surveillance' }
+        )
+      ];
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+
+      const outbreak = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', {
+        ...entry(),
+        catalogue: 'owner/outbreak'
+      });
+      expect(outbreak.params.primer_set).toBe('BDBV');
+
+      const surveillance = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', {
+        ...entry(),
+        catalogue: 'owner/surveillance'
+      });
+      expect(surveillance.params.primer_set).toBe('SURV');
+    });
+
+    it('applies a catalogue config patch and snapshots the instance schema', async () => {
+      const catDir = path.join(tmpDir, 'catalogue');
+      fs.mkdirSync(path.join(catDir, 'configs'), { recursive: true });
+      const configPath = path.join(catDir, 'configs', 'outbreak.yaml');
+      fs.writeFileSync(
+        configPath,
+        [
+          'title: BDBV outbreak analysis',
+          'defaults:',
+          '  primer_set: BDBV',
+          'hidden: [email]'
+        ].join('\n')
+      );
+
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [
+        entryCatalogue(
+          {
+            name: 'my-workflow',
+            repo: 'owner/repo',
+            config: 'configs/outbreak.yaml'
+          },
+          { base_dir: catDir }
+        )
+      ];
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({
+        title: 'Upstream',
+        properties: {},
+        required: ['primer_set', 'email'],
+        $defs: {
+          Input: {
+            type: 'object',
+            properties: {
+              primer_set: { type: 'string', default: 'SARS-CoV-2' },
+              email: { type: 'string' }
+            }
+          }
+        }
+      });
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.primer_set).toBe('BDBV');
+      expect(prepared.schema.title).toBe('BDBV outbreak analysis');
+      expect(prepared.schema.$defs.Input.properties.email.hidden).toBe(true);
+      expect(prepared.schema.required).toEqual(['primer_set']);
+      expect(prepared.warnings).toEqual([]);
+
+      const instance = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        name: prepared.instance.name,
+        params: prepared.params,
+        entry: entry()
+      });
+
+      const provenance = JSON.parse(
+        fs.readFileSync(path.join(instance.path, 'glacier-instance.json'), 'utf8')
+      );
+      expect(provenance.catalogue).toBe('owner/catalogue-repo');
+      expect(provenance.section).toBe('Section 1');
+      expect(provenance.entry).toBe('my-workflow');
+      expect(provenance.config).toBe('configs/outbreak.yaml');
+      expect(provenance.config_hash).toMatch(/^[a-f0-9]{64}$/);
+
+      // Later catalogue edits must not mutate the snapshotted instance.
+      fs.writeFileSync(configPath, 'defaults:\n  primer_set: SURV\n');
+      const snapshot = await collection.getWorkflowInstanceConfig(instance);
+      expect(snapshot.schema.title).toBe('BDBV outbreak analysis');
+      expect(snapshot.defaults.primer_set).toBe('BDBV');
+      expect(snapshot.lastRunFrom).toBeNull();
+    });
+
+    it('warns but still prepares when the config file cannot be read', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [
+        entryCatalogue(
+          { name: 'my-workflow', repo: 'owner/repo', config: 'configs/missing.yaml' },
+          { base_dir: tmpDir }
+        )
+      ];
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({
+        properties: { primer_set: { type: 'string', default: 'SARS-CoV-2' } }
+      });
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.warnings.join(' ')).toMatch(/Cannot read catalogue config/);
+      expect(prepared.params.primer_set).toBe('SARS-CoV-2');
+    });
+
+    it('remembers parameters changed on the last launched run', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [
+        entryCatalogue({
+          name: 'my-workflow',
+          repo: 'owner/repo',
+          parameters: { primer_set: 'BDBV', max_cpus: 2 }
+        })
+      ];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      collection.settingsSet('rememberLastParams', true);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+
+      const first = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry(),
+        params: { primer_set: 'BDBV', max_cpus: 8, input: 'reads.fastq' }
+      });
+      collection.workflow_instances.find((inst) => inst.id === first.id).status = 'running';
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.max_cpus).toBe(8);
+      expect(prepared.params.input).toBe('reads.fastq');
+      expect(prepared.params.primer_set).toBe('BDBV');
+      expect(prepared.lastRunFrom).toBe('happy-fox');
+    });
+
+    it('does not pin values the user never changed when catalogue defaults update', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [
+        entryCatalogue({
+          name: 'my-workflow',
+          repo: 'owner/repo',
+          parameters: { max_cpus: 2 }
+        })
+      ];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      collection.settingsSet('rememberLastParams', true);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+
+      const first = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry()
+      });
+      collection.workflow_instances.find((inst) => inst.id === first.id).status = 'running';
+
+      collection.catalogues[0].sections[0].workflows[0].parameters.max_cpus = 6;
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.max_cpus).toBe(6);
+    });
+
+    it('always recomputes managed output paths instead of remembering them', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [entryCatalogue({ name: 'my-workflow', repo: 'owner/repo' })];
+      collection.settingsSet('autoOutdir', true);
+      collection.settingsSet('autoStoreDir', false);
+      collection.settingsSet('rememberLastParams', true);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({
+        properties: { outdir: { type: 'string', default: 'results' } }
+      });
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+
+      const first = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry()
+      });
+      collection.workflow_instances.find((inst) => inst.id === first.id).status = 'running';
+      const firstOutdir = JSON.parse(
+        fs.readFileSync(path.join(first.path, 'glacier-params.json'), 'utf8')
+      ).outdir;
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.outdir).not.toBe(firstOutdir);
+      expect(prepared.params.outdir).toContain('draft-otter');
+    });
+
+    it('honours the remember-last-params setting', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [entryCatalogue({ name: 'my-workflow', repo: 'owner/repo' })];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+
+      const first = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry(),
+        params: { max_cpus: 9 }
+      });
+      collection.workflow_instances.find((inst) => inst.id === first.id).status = 'running';
+
+      collection.settingsSet('rememberLastParams', false);
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.max_cpus).toBeUndefined();
+      expect(prepared.lastRunFrom).toBeUndefined();
+    });
+
+    it('ignores created-but-never-launched instances when remembering parameters', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [entryCatalogue({ name: 'my-workflow', repo: 'owner/repo' })];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      collection.settingsSet('rememberLastParams', true);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+
+      await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry(),
+        params: { max_cpus: 9 }
+      });
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.max_cpus).toBeUndefined();
+      expect(prepared.lastRunFrom).toBeUndefined();
+    });
+
+    it('falls back to schema defaults for instances without provenance', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({
+        properties: {
+          outdir: { type: 'string', default: 'results' },
+          max_cpus: { type: 'integer', default: 4 }
+        }
+      });
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+
+      const instance = await collection.createWorkflowInstance('owner/repo', 'v1.0');
+      fs.rmSync(path.join(instance.path, 'glacier-instance.json'));
+      fs.rmSync(path.join(instance.path, 'glacier-schema.json'));
+
+      const config = await collection.getWorkflowInstanceConfig(instance);
+      expect(config.defaults).toEqual({ outdir: 'results', max_cpus: 4 });
+      expect(config.managed).toEqual({});
+      expect(config.warnings.join(' ')).toMatch(/No instance metadata/);
+    });
+  });
+
   describe('prepareWorkflowInstance', () => {
     it('returns catalogue defaults without creating anything on disk', async () => {
       collection.documents_root_path = tmpDir;

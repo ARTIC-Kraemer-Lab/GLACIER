@@ -5,8 +5,8 @@ const electronAPI = isElectron
       init: () => window.electronAPI.init(),
       createWorkflowInstance: (workflow_id, version, opts) =>
         window.electronAPI.createWorkflowInstance(workflow_id, version, opts),
-      prepareWorkflowInstance: (workflow_id, version) =>
-        window.electronAPI.prepareWorkflowInstance(workflow_id, version),
+      prepareWorkflowInstance: (workflow_id, version, entry) =>
+        window.electronAPI.prepareWorkflowInstance(workflow_id, version, entry),
       saveWorkflowInstanceParams: (instance, params) =>
         window.electronAPI.saveWorkflowInstanceParams(instance, params),
       runWorkflow: (instance, params, opts) =>
@@ -107,6 +107,8 @@ const electronAPI = isElectron
       deleteRepo: (repoPath) => window.electronAPI.deleteRepo(repoPath),
       getWorkflowParams: (repoPath) => window.electronAPI.getWorkflowParams(repoPath),
       getWorkflowSchema: (repoPath) => window.electronAPI.getWorkflowSchema(repoPath),
+      getWorkflowInstanceConfig: (instance) =>
+        window.electronAPI.getWorkflowInstanceConfig(instance),
       getInstallableReposList: () => window.electronAPI.getInstallableReposList(),
       addInstallableRepo: (repoUrl) => window.electronAPI.addInstallableRepo(repoUrl),
       getWorkflowInformation: (instance) => window.electronAPI.getWorkflowInformation(instance),
@@ -158,8 +160,8 @@ const httpAPI = {
   init: async () => httpDispatch('/api/init', 'POST', {}),
   createWorkflowInstance: async (workflow_id, version, opts) =>
     httpDispatch('/api/create-workflow-instance', 'POST', { workflow_id, version, opts }),
-  prepareWorkflowInstance: async (workflow_id, version) =>
-    httpDispatch('/api/prepare-workflow-instance', 'POST', { workflow_id, version }),
+  prepareWorkflowInstance: async (workflow_id, version, entry) =>
+    httpDispatch('/api/prepare-workflow-instance', 'POST', { workflow_id, version, entry }),
   saveWorkflowInstanceParams: async (instance, params) =>
     httpDispatch('/api/save-workflow-instance-params', 'POST', { instance, params }),
   runWorkflow: async (instance, params, opts) =>
@@ -301,6 +303,8 @@ const httpAPI = {
     httpDispatch('/api/get-workflow-params', 'POST', { repoPath }),
   getWorkflowSchema: async (repoPath) =>
     httpDispatch('/api/get-workflow-schema', 'POST', { repoPath }),
+  getWorkflowInstanceConfig: async (instance) =>
+    httpDispatch('/api/get-workflow-instance-config', 'POST', { instance }),
   getInstallableReposList: async () => httpDispatch('/api/get-installable-repos-list', 'POST', {}),
   addInstallableRepo: async (repoUrl) =>
     httpDispatch('/api/add-installable-repo', 'POST', { repoUrl }),

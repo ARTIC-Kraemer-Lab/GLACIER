@@ -75,6 +75,12 @@ export default function MainPage({ darkMode, setDarkMode }) {
   const [draftInstance, setDraftInstance] = useState<{
     instance: any;
     params: Record<string, unknown>;
+    defaults?: Record<string, unknown>;
+    managed?: Record<string, unknown>;
+    lastRunFrom?: string | null;
+    schema?: Record<string, any>;
+    warnings?: string[];
+    entry?: any;
     workflow_id: string;
     version: string;
     /** Set once the draft has been written to disk */
@@ -266,7 +272,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
   const createWorkflowInstance = async (repo) => {
     let result;
     try {
-      result = await API.prepareWorkflowInstance(repo.id, repo.version);
+      result = await API.prepareWorkflowInstance(repo.id, repo.version, repo.entry);
     } catch (err: any) {
       logMessage(`Failed to open workflow: ${err?.message ?? 'Unknown error'}`, 'error');
       return;
@@ -320,7 +326,8 @@ export default function MainPage({ darkMode, setDarkMode }) {
         try {
           result = await API.createWorkflowInstance(draft.workflow_id, draft.version, {
             name: draft.instance.name,
-            params: params ?? draft.params
+            params: params ?? draft.params,
+            entry: draft.entry
           });
         } catch (err: any) {
           logMessage(`Failed to create instance: ${err?.message ?? 'Unknown error'}`, 'error');

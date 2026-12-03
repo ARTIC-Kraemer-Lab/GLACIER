@@ -41,6 +41,8 @@ Each instance is stored at:
 ```
 glacier-params.json    -- Parameters passed to Nextflow on the most recent launch
 glacier-profile.json   -- Execution profile used for the most recent launch
+glacier-instance.json  -- Catalogue provenance, applied defaults and managed paths
+glacier-schema.json    -- Effective schema snapshot (workflow schema plus catalogue overrides)
 stdout.log             -- Nextflow standard output
 stderr.log             -- Nextflow standard error
 nextflow.log           -- Nextflow internal log

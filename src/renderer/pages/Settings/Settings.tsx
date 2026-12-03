@@ -65,6 +65,7 @@ export default function SettingsPage({
   const [language, setLanguage] = React.useState(i18n.language?.split('-')[0] || 'en');
   const [tabValue, setTabValue] = React.useState(0);
   const [permitParamOverride, setPermitParamOverride] = React.useState(false);
+  const [rememberLastParams, setRememberLastParams] = React.useState(true);
   const [debugDialogOpen, setDebugDialogOpen] = React.useState(false);
   const [debugSavedPath, setDebugSavedPath] = React.useState<string | null>(null);
   const configRef = useRef(customNextflowConfig);
@@ -128,6 +129,13 @@ export default function SettingsPage({
     setPermitParamOverride(value);
     API.settingsSet(SettingsKey.PermitParamOverride, value).then((result) => {
       if (!result.ok) recordSettingFailure(SettingsKey.PermitParamOverride, result);
+    });
+  };
+
+  const handleRememberLastParams = (value) => {
+    setRememberLastParams(value);
+    API.settingsSet(SettingsKey.RememberLastParams, value).then((result) => {
+      if (!result.ok) recordSettingFailure(SettingsKey.RememberLastParams, result);
     });
   };
 
@@ -212,6 +220,9 @@ export default function SettingsPage({
     });
     API.settingsGet(SettingsKey.PermitParamOverride).then((result) => {
       if (result.ok) setPermitParamOverride(result.data);
+    });
+    API.settingsGet(SettingsKey.RememberLastParams).then((result) => {
+      if (result.ok && result.data !== undefined) setRememberLastParams(result.data);
     });
   }, []);
 
@@ -474,6 +485,18 @@ export default function SettingsPage({
             }
             label={t('settings.show-hidden-params')}
           />
+          <FormControlLabel
+            control={
+              <Switch
+                checked={rememberLastParams}
+                onChange={(_, checked) => handleRememberLastParams(checked)}
+              />
+            }
+            label={t('settings.remember-last-params')}
+          />
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('settings.remember-last-params-desc')}
+          </Typography>
           <Typography variant="body2" sx={{ mt: 2, mb: 1, color: 'text.secondary' }}>
             {t('settings.resource-limits-desc')}
           </Typography>

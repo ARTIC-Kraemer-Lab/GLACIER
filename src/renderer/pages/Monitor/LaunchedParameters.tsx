@@ -31,14 +31,18 @@ export default function LaunchedParameters({ instance, showHiddenParams }) {
 
     const fetchParameters = async () => {
       setLoading(true);
-      const [paramsResult, schemaResult, profileResult] = await Promise.all([
+      const [paramsResult, configResult, profileResult] = await Promise.all([
         API.getWorkflowInstanceParams(instance),
-        API.getWorkflowSchema(instance.workflow_version.path),
+        API.getWorkflowInstanceConfig(instance),
         API.getWorkflowInstanceProfile(instance)
       ]);
       if (cancelled) return;
       setParams(paramsResult.ok && paramsResult.data ? paramsResult.data : {});
-      setSchema(schemaResult.ok && schemaResult.data ? schemaResult.data : null);
+      setSchema(
+        configResult.ok && configResult.data?.schema && Object.keys(configResult.data.schema).length
+          ? configResult.data.schema
+          : null
+      );
       setProfile(profileResult.ok && profileResult.data ? profileResult.data : null);
       setLoading(false);
     };

@@ -76,8 +76,8 @@ export function registerIpcHandlers(resourceRoot?: string) {
 
   ipcMain.handle(
     'prepare-workflow-instance',
-    async (event, workflow_id: string, version: string) => {
-      return call(collection.prepareWorkflowInstance.bind(collection), workflow_id, version);
+    async (event, workflow_id: string, version: string, entry?: any) => {
+      return call(collection.prepareWorkflowInstance.bind(collection), workflow_id, version, entry);
     }
   );
 
@@ -103,6 +103,10 @@ export function registerIpcHandlers(resourceRoot?: string) {
 
   ipcMain.handle('get-workflow-instance-profile', async (event, instance: any) => {
     return call(collection.getWorkflowInstanceProfile.bind(collection), instance);
+  });
+
+  ipcMain.handle('get-workflow-instance-config', async (event, instance: any) => {
+    return call(collection.getWorkflowInstanceConfig.bind(collection), instance);
   });
 
   ipcMain.handle('cancel-workflow-instance', async (event, instance: any) => {

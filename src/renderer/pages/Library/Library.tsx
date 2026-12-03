@@ -51,6 +51,8 @@ const repoUrl = (repo) => {
 
 function WorkflowCard({
   workflow,
+  sectionName,
+  catalogueSource,
   hideWorkflow,
   uninstallWorkflow,
   updateWorkflow,
@@ -159,7 +161,17 @@ function WorkflowCard({
   };
 
   const runWorkflow = () => {
-    createWorkflowInstance(workflow);
+    createWorkflowInstance({
+      ...workflow,
+      entry: {
+        catalogue: catalogueSource,
+        section: sectionName,
+        workflow: workflow.name,
+        config: workflow.config,
+        repo: workflow.repo,
+        version: workflow.version
+      }
+    });
   };
 
   const handleMenuOpen = (event) => {
@@ -319,6 +331,11 @@ function WorkflowCard({
           {description}
         </Typography>
       )}
+      {workflow.config_error && (
+        <Typography variant="caption" color="error" title={workflow.config_error} sx={{ mt: 0.5 }}>
+          {t('library.config-error')}
+        </Typography>
+      )}
       {isRepoInstalled && workflow.version === 'latest' && updateMap?.[workflow.repo] && (
         <Typography variant="caption" color="warning.main">
           {t('library.update-available', { version: updateMap[workflow.repo].availableVersion })}
@@ -391,6 +408,7 @@ function WorkflowCard({
 
 function SectionCard({
   section,
+  catalogueSource,
   deleteSection,
   hideWorkflow,
   uninstallWorkflow,
@@ -528,6 +546,8 @@ function SectionCard({
             >
               <WorkflowCard
                 workflow={workflow}
+                sectionName={section.name}
+                catalogueSource={catalogueSource}
                 hideWorkflow={() => hideWorkflow(workflow)}
                 uninstallWorkflow={() => uninstallWorkflow(workflow)}
                 updateWorkflow={() => updateWorkflow(workflow)}
@@ -802,6 +822,7 @@ function CatalogueCard({
             <SectionCard
               key={section.name}
               section={section}
+              catalogueSource={catalogue?.source}
               deleteSection={() => deleteSection(section)}
               hideWorkflow={(workflow) => hideWorkflow(section, workflow)}
               uninstallWorkflow={(workflow) => uninstallWorkflow(section, workflow)}
