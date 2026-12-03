@@ -2,7 +2,13 @@
   "glacier": "GLACIER",
   "container-started": "Conteneur construit et démarré avec l'ID",
   "error": {
-    "parsing-catalogue": "Erreur lors de l'analyse du catalogue"
+    "parsing-catalogue": "Résultats du chargement du catalogue",
+    "catalogue-parse-success": "{{source}} chargé avec succès",
+    "catalogue-parse-failure": "{{source}} — {{error}}",
+    "remove-failed-catalogue": "Supprimer",
+    "confirm-remove-failed-catalogue": "Supprimer le catalogue invalide à {{source}} ?",
+    "remove-failed-catalogue-success": "{{source}} supprimé",
+    "remove-failed-catalogue-error": "Échec de la suppression de {{source}} : {{error}}"
   },
   "common": {
     "okay": "OK",

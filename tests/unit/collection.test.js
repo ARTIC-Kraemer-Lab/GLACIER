@@ -19,6 +19,8 @@ vi.mock('../../src/main/repo.js', async (importOriginal) => {
     ...actual,
     generateUniqueName: vi.fn(),
     cloneRepo: vi.fn(),
+    resolveRepoVersion: vi.fn(),
+    remoteFileExists: vi.fn(),
     getRepoTags: vi.fn(),
     getRepoBranches: vi.fn(),
     getRemoteBranchHeads: vi.fn(),
@@ -1899,16 +1901,16 @@ describe('Collection', () => {
       expect(collection.catalogueParseErrors[0].error).toContain('Failed to parse catalogue.json');
     });
 
-    it('collects errors for unreadable catalogue.json', async () => {
-      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
+    it('warns when a directory has no catalogue.json', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'workflow-repo');
       fs.mkdirSync(catDir, { recursive: true });
 
       await collection.parseCatalogues();
 
       expect(collection.catalogues).toHaveLength(0);
       expect(collection.catalogueParseErrors).toHaveLength(1);
-      expect(collection.catalogueParseErrors[0].source).toBe('owner/cat-repo');
-      expect(collection.catalogueParseErrors[0].error).toContain('Failed to read catalogue.json');
+      expect(collection.catalogueParseErrors[0].source).toBe('owner/workflow-repo');
+      expect(collection.catalogueParseErrors[0].error).toContain('Not a GLACIER catalogue');
     });
 
     it('parses valid catalogues even when others have errors', async () => {
@@ -2216,24 +2218,153 @@ describe('Collection', () => {
   describe('addCatalogue', () => {
     it('clones repo and refreshes catalogues', async () => {
       const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
-      fs.mkdirSync(catDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(catDir, 'catalogue.json'),
-        JSON.stringify({ name: 'Cloned Cat', sections: [] }),
-        'utf8'
-      );
-      vi.mocked(repo.cloneRepo).mockResolvedValue({
-        owner: 'owner',
-        repo: 'cat-repo',
-        version: 'main',
-        url: 'https://github.com/owner/cat-repo',
-        path: catDir
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(true);
+      vi.mocked(repo.cloneRepo).mockImplementation(async () => {
+        fs.mkdirSync(catDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(catDir, 'catalogue.json'),
+          JSON.stringify({ name: 'Cloned Cat', sections: [] }),
+          'utf8'
+        );
+        return {
+          owner: 'owner',
+          repo: 'cat-repo',
+          version: 'main',
+          url: 'https://github.com/owner/cat-repo',
+          path: catDir
+        };
       });
 
       await collection.addCatalogue('owner/cat-repo', 'main');
 
+      expect(repo.remoteFileExists).toHaveBeenCalledWith(
+        'owner/cat-repo',
+        'main',
+        'catalogue.json'
+      );
       expect(collection.catalogues).toHaveLength(1);
       expect(collection.catalogues[0].name).toBe('Cloned Cat');
+    });
+
+    it('rejects a workflow repo before cloning', async () => {
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(false);
+
+      await expect(collection.addCatalogue('artic-network/bdbv-genepi-nf', '')).rejects.toThrow(
+        'not a GLACIER catalogue'
+      );
+
+      expect(repo.cloneRepo).not.toHaveBeenCalled();
+      expect(fs.existsSync(path.join(tmpDir, 'catalogues', 'artic-network'))).toBe(false);
+    });
+
+    it('rejects a catalogue that is already added', async () => {
+      collection.catalogues = [
+        makeCatalogue({
+          name: 'ARTIC-network',
+          source: 'artic-network/glacier-catalogue@main'
+        })
+      ];
+
+      await expect(collection.addCatalogue('artic-network/glacier-catalogue', '')).rejects.toThrow(
+        'already added as the catalogue "ARTIC-network"'
+      );
+
+      expect(repo.resolveRepoVersion).not.toHaveBeenCalled();
+      expect(repo.cloneRepo).not.toHaveBeenCalled();
+    });
+
+    it('resolves shorthand org names before the duplicate check', async () => {
+      collection.catalogues = [
+        makeCatalogue({
+          name: 'ARTIC-network',
+          source: 'artic-network/glacier-catalogue@main'
+        })
+      ];
+
+      await expect(collection.addCatalogue('artic-network', '')).rejects.toThrow(
+        'artic-network/glacier-catalogue is already added'
+      );
+
+      expect(repo.cloneRepo).not.toHaveBeenCalled();
+    });
+
+    it('rejects a pre-existing folder without deleting or overwriting it', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'artic-network', 'bdbv-genepi-nf@main');
+      fs.mkdirSync(catDir, { recursive: true });
+      fs.writeFileSync(path.join(catDir, 'main.nf'), 'workflow', 'utf8');
+
+      await expect(collection.addCatalogue('artic-network/bdbv-genepi-nf', 'v2')).rejects.toThrow(
+        'A folder already exists'
+      );
+
+      expect(fs.existsSync(path.join(catDir, 'main.nf'))).toBe(true);
+      expect(repo.resolveRepoVersion).not.toHaveBeenCalled();
+      expect(repo.cloneRepo).not.toHaveBeenCalled();
+    });
+
+    it('removes the clone when catalogue.json is missing after cloning', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(true);
+      vi.mocked(repo.cloneRepo).mockImplementation(async () => {
+        fs.mkdirSync(catDir, { recursive: true });
+        return {
+          owner: 'owner',
+          repo: 'cat-repo',
+          version: 'main',
+          url: 'https://github.com/owner/cat-repo',
+          path: catDir
+        };
+      });
+
+      await expect(collection.addCatalogue('owner/cat-repo', 'main')).rejects.toThrow(
+        'Failed to read catalogue.json'
+      );
+      expect(fs.existsSync(catDir)).toBe(false);
+    });
+
+    it('removes the clone when catalogue.json is invalid after cloning', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(true);
+      vi.mocked(repo.cloneRepo).mockImplementation(async () => {
+        fs.mkdirSync(catDir, { recursive: true });
+        fs.writeFileSync(path.join(catDir, 'catalogue.json'), '{invalid json}', 'utf8');
+        return {
+          owner: 'owner',
+          repo: 'cat-repo',
+          version: 'main',
+          url: 'https://github.com/owner/cat-repo',
+          path: catDir
+        };
+      });
+
+      await expect(collection.addCatalogue('owner/cat-repo', 'main')).rejects.toThrow();
+      expect(fs.existsSync(catDir)).toBe(false);
+    });
+
+    it('removes the clone when catalogue.json has no name or sections', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(true);
+      vi.mocked(repo.cloneRepo).mockImplementation(async () => {
+        fs.mkdirSync(catDir, { recursive: true });
+        fs.writeFileSync(path.join(catDir, 'catalogue.json'), '{"name":"No sections"}', 'utf8');
+        return {
+          owner: 'owner',
+          repo: 'cat-repo',
+          version: 'main',
+          url: 'https://github.com/owner/cat-repo',
+          path: catDir
+        };
+      });
+
+      await expect(collection.addCatalogue('owner/cat-repo', 'main')).rejects.toThrow(
+        'Invalid catalogue.json'
+      );
+      expect(fs.existsSync(catDir)).toBe(false);
     });
   });
 
@@ -2255,6 +2386,37 @@ describe('Collection', () => {
 
     it('throws if catalogue not found', async () => {
       await expect(collection.removeCatalogue('Nope')).rejects.toThrow('not found');
+    });
+  });
+
+  describe('removeInvalidCatalogue', () => {
+    it('removes a failed catalogue and refreshes the parse results', async () => {
+      const badDir = path.join(tmpDir, 'catalogues', 'owner', 'workflow-repo');
+      fs.mkdirSync(badDir, { recursive: true });
+      collection.catalogueParseErrors = [
+        { source: 'owner/workflow-repo', error: 'Not a catalogue' }
+      ];
+
+      await collection.removeInvalidCatalogue('owner/workflow-repo');
+
+      expect(fs.existsSync(badDir)).toBe(false);
+      expect(collection.catalogueParseErrors).toEqual([]);
+    });
+
+    it('refuses to remove a valid catalogue', async () => {
+      collection.catalogueParseErrors = [];
+
+      await expect(collection.removeInvalidCatalogue('owner/good-catalogue')).rejects.toThrow(
+        'is not a failed catalogue entry'
+      );
+    });
+
+    it('rejects path traversal sources', async () => {
+      collection.catalogueParseErrors = [{ source: '../escape', error: 'Not a catalogue' }];
+
+      await expect(collection.removeInvalidCatalogue('../escape')).rejects.toThrow(
+        'Invalid catalogue source'
+      );
     });
   });
 

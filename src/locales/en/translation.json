@@ -4,7 +4,11 @@
   "error": {
     "parsing-catalogue": "Catalogue loading results",
     "catalogue-parse-success": "{{source}} loaded successfully",
-    "catalogue-parse-failure": "{{source}} — {{error}}"
+    "catalogue-parse-failure": "{{source}} — {{error}}",
+    "remove-failed-catalogue": "Remove",
+    "confirm-remove-failed-catalogue": "Remove the invalid catalogue at {{source}}?",
+    "remove-failed-catalogue-success": "Removed {{source}}",
+    "remove-failed-catalogue-error": "Failed to remove {{source}}: {{error}}"
   },
   "common": {
     "okay": "Okay",

@@ -5,6 +5,7 @@ import resourcesToBackend from 'i18next-resources-to-backend';
 
 import en_common from '../locales/en/translation.json';
 import fr_common from '../locales/fr/translation.json';
+import { i18nInitOptions } from './i18n-options.js';
 
 i18next
   .use(initReactI18next)
@@ -19,6 +20,4 @@ i18next
       }
     })
   )
-  .init({
-    fallbackLng: 'en'
-  });
+  .init(i18nInitOptions);

@@ -17,6 +17,8 @@ import {
   getRepoBranch,
   getRepoHeadCommit,
   parseRepoUrl,
+  resolveRepoVersion,
+  remoteFileExists,
   sortTagsBySemver
 } from './repo.js';
 import { runWorkflow } from './runner.js';
@@ -2487,7 +2489,10 @@ export class Collection {
             if (!catRead.ok) {
               this.catalogueParseErrors.push({
                 source: `${owner}/${repo}`,
-                error: `Failed to read catalogue.json: ${catRead.error.message}`
+                error:
+                  catRead.error.code === 'ENOENT'
+                    ? `Not a GLACIER catalogue: catalogue.json was not found (${cat_file}).`
+                    : `Failed to read catalogue.json: ${catRead.error.message}`
               });
               continue;
             }
@@ -2534,22 +2539,123 @@ export class Collection {
     await this.revertOrphanedWorkflows();
   }
 
+  private findExistingCatalogue(
+    owner: string,
+    repo: string
+  ): { catalogue?: Catalogue; existingPath?: string } {
+    const parsed = this.catalogues.find((cat) => {
+      const parts = (cat.source || '').split('/');
+      if (parts.length !== 2) return false;
+      return (
+        parts[0].toLowerCase() === owner.toLowerCase() &&
+        parts[1].split('@')[0].toLowerCase() === repo.toLowerCase()
+      );
+    });
+    if (parsed) return { catalogue: parsed };
+
+    const ownerDir = path.join(this.catalogues_path, owner);
+    const entries = safeFs.readdirWithFileTypesSync(ownerDir);
+    if (!entries.ok) return {};
+
+    const match = entries.data.find(
+      (entry) =>
+        entry.isDirectory() && entry.name.split('@')[0].toLowerCase() === repo.toLowerCase()
+    );
+    if (!match) return {};
+
+    const existingPath = path.join(ownerDir, match.name);
+    return {
+      catalogue: this.catalogues.find((cat) => cat.base_dir === existingPath),
+      existingPath
+    };
+  }
+
+  private validateCatalogueContents(js: any) {
+    if (
+      !js ||
+      typeof js !== 'object' ||
+      typeof js.name !== 'string' ||
+      !js.name.trim() ||
+      !Array.isArray(js.sections)
+    ) {
+      throw new Error('Invalid catalogue.json: expected a non-empty name and a sections array.');
+    }
+  }
+
+  private resolveCatalogueDir(source: string): string {
+    const parts = source.split('/');
+    if (parts.length !== 2) {
+      throw new Error(`Invalid catalogue source: ${source}`);
+    }
+    const [owner, repo] = parts;
+    if (
+      !owner ||
+      !repo ||
+      owner === '.' ||
+      owner === '..' ||
+      repo === '.' ||
+      repo === '..' ||
+      owner.includes('\\') ||
+      repo.includes('\\')
+    ) {
+      throw new Error(`Invalid catalogue source: ${source}`);
+    }
+
+    const root = path.resolve(this.catalogues_path);
+    const catPath = path.resolve(root, owner, repo);
+    const relative = path.relative(root, catPath);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw new Error(`Invalid catalogue source: ${source}`);
+    }
+    return catPath;
+  }
+
   async addCatalogue(url: string, version: string) {
-    // Clone catalogue repository and refresh catalogues list
-    console.log(`Cloning catalogue repository ${url} version ${version}`);
-    const hasSlash = url.includes('/');
-    if (!hasSlash) {
+    console.log(`Adding catalogue repository ${url} version ${version || 'default'}`);
+    if (!url.includes('/')) {
       url = `${url}/glacier-catalogue`;
     }
-    const repo: ICloneRepo = await cloneRepo(url, this.catalogues_path, version);
-    const cat_file = path.join(repo.path, 'catalogue.json');
-    const catRead = safeFs.readFileSync(cat_file);
-    if (!catRead.ok) {
-      throw new Error(`Failed to read catalogue.json from ${repo.path}: ${catRead.error.message}`);
+    const { owner, repo } = parseRepoUrl(url);
+
+    const existing = this.findExistingCatalogue(owner, repo);
+    if (existing.catalogue) {
+      throw new Error(
+        `${owner}/${repo} is already added as the catalogue "${existing.catalogue.name}". ` +
+          'Use Check for Updates instead of adding it again.'
+      );
     }
-    const js = JSON.parse(catRead.data);
-    js['source'] = url;
-    js['base_dir'] = repo.path;
+    if (existing.existingPath) {
+      throw new Error(
+        `A folder already exists for ${owner}/${repo} at ${existing.existingPath}. ` +
+          'Remove it from the Catalogue loading results before adding it again.'
+      );
+    }
+
+    const ref = await resolveRepoVersion(url, version);
+    if (!(await remoteFileExists(url, ref, 'catalogue.json'))) {
+      throw new Error(
+        `${owner}/${repo} is not a GLACIER catalogue: catalogue.json was not found on "${ref}". ` +
+          'Use Add Workflow for workflow repositories.'
+      );
+    }
+
+    const cloned = await cloneRepo(url, this.catalogues_path, version);
+    try {
+      const cat_file = path.join(cloned.path, 'catalogue.json');
+      const catRead = safeFs.readFileSync(cat_file);
+      if (!catRead.ok) {
+        throw new Error(
+          `Failed to read catalogue.json from ${cloned.path}: ${catRead.error.message}`
+        );
+      }
+      const js = JSON.parse(catRead.data);
+      this.validateCatalogueContents(js);
+      js['source'] = url;
+      js['base_dir'] = cloned.path;
+    } catch (err) {
+      safeFs.rmSync(cloned.path, { recursive: true, force: true });
+      throw err;
+    }
     this.parseCatalogues(); // update catalogue
   }
 
@@ -2559,12 +2665,25 @@ export class Collection {
     if (!cat) {
       throw new Error(`Catalogue ${catalogue_name} not found.`);
     }
-    const owner = cat.source.split('/')[0];
-    const repo = cat.source.split('/')[1];
-    const cat_path = path.join(this.catalogues_path, owner, repo);
-    safeFs.rmSync(cat_path, { recursive: true, force: true });
+    const cat_path = this.resolveCatalogueDir(cat.source);
+    const result = safeFs.rmSync(cat_path, { recursive: true, force: true });
+    if (!result.ok) {
+      throw new Error(`Failed to remove catalogue ${catalogue_name}: ${result.error.message}`);
+    }
     // Refresh catalogues
     this.parseCatalogues();
+  }
+
+  async removeInvalidCatalogue(source: string) {
+    if (!this.catalogueParseErrors.some((err) => err.source === source)) {
+      throw new Error(`${source} is not a failed catalogue entry.`);
+    }
+    const cat_path = this.resolveCatalogueDir(source);
+    const result = safeFs.rmSync(cat_path, { recursive: true, force: true });
+    if (!result.ok) {
+      throw new Error(`Failed to remove ${source}: ${result.error.message}`);
+    }
+    await this.parseCatalogues();
   }
 
   async removeCatalogueSection(catalogue_name: string, section_name: string) {

@@ -34,9 +34,9 @@ export default function QueryAddCatalogueDialog({ open, action, onClose }) {
         setLoading(false);
         onClose();
       })
-      .catch(() => {
+      .catch((err) => {
         setLoading(false);
-        setError(t('library.add-catalogue-dialog.error-unable-to-add'));
+        setError(err?.message || t('library.add-catalogue-dialog.error-unable-to-add'));
       });
   };
 

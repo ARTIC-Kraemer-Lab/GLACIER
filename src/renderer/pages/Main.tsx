@@ -20,13 +20,12 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import LibraryIcon from '@mui/icons-material/Apps';
 import InstancesIcon from '@mui/icons-material/Storage';
 import SettingsIcon from '@mui/icons-material/Settings';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
-import CancelIcon from '@mui/icons-material/Cancel';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemButton from '@mui/material/ListItemButton';
 import { useTranslation } from 'react-i18next';
 
 import LibraryPage from './Library/Library';
+import CatalogueLoadingResultsDialog from './CatalogueLoadingResultsDialog';
 import InstancesPage from './Instances';
 import SettingsPage from './Settings/Settings';
 import UpdateBanner from '../components/UpdateBanner';
@@ -362,6 +361,35 @@ export default function MainPage({ darkMode, setDarkMode }) {
     refreshInstancesList();
   };
 
+  const handleRemoveInvalidCatalogue = async (source) => {
+    if (!window.confirm(t('error.confirm-remove-failed-catalogue', { source }))) return;
+    const result = await API.removeInvalidCatalogue(source);
+    if (!result.ok) {
+      logMessage(
+        t('error.remove-failed-catalogue-error', { source, error: result.error.message }),
+        'error'
+      );
+      return;
+    }
+
+    // Remove the row immediately so a failed result refresh cannot leave a
+    // stale Remove button pointing at a directory that no longer exists.
+    const remaining = catalogueParseResults.filter((res) => res.success || res.source !== source);
+    setCatalogueParseResults(remaining);
+    if (!remaining.some((res) => !res.success)) {
+      setShowCatalogueParseErrors(false);
+    }
+
+    const parseResults = await API.getCatalogueParseResults();
+    if (parseResults.ok) {
+      setCatalogueParseResults(parseResults.data);
+      if (!parseResults.data.some((res) => !res.success)) {
+        setShowCatalogueParseErrors(false);
+      }
+    }
+    logMessage(t('error.remove-failed-catalogue-success', { source }), 'success');
+  };
+
   const handleRestartWsl = () => {
     API.restartWsl().then((result) => {
       setWslMismatch(null);
@@ -642,45 +670,12 @@ export default function MainPage({ darkMode, setDarkMode }) {
         </DialogActions>
       </Dialog>
 
-      <Dialog
+      <CatalogueLoadingResultsDialog
         open={showCatalogueParseErrors}
+        results={catalogueParseResults}
         onClose={() => setShowCatalogueParseErrors(false)}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>{t('error.parsing-catalogue')}</DialogTitle>
-        <DialogContent>
-          <List dense>
-            {catalogueParseResults.map((result, index) => (
-              <ListItem key={index}>
-                <ListItemIcon>
-                  {result.success ? (
-                    <CheckCircleIcon color="success" />
-                  ) : (
-                    <CancelIcon color="error" />
-                  )}
-                </ListItemIcon>
-                <ListItemText
-                  primary={result.source}
-                  secondary={
-                    result.success
-                      ? t('error.catalogue-parse-success', { source: result.source })
-                      : t('error.catalogue-parse-failure', {
-                          source: result.source,
-                          error: result.error
-                        })
-                  }
-                />
-              </ListItem>
-            ))}
-          </List>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setShowCatalogueParseErrors(false)} variant="contained">
-            {t('common.close')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        onRemove={handleRemoveInvalidCatalogue}
+      />
 
       <Snackbar open={open} autoHideDuration={3000} onClose={() => setOpen(false)}>
         <Alert onClose={() => setOpen(false)} severity={severity} sx={{ width: '100%' }}>

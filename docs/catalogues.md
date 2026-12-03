@@ -12,7 +12,9 @@ A **catalogue** is a curated collection of workflow listings stored as a Git rep
 
    You can also use a shorthand org name (e.g. `artic-network`), but this only works if that organisation has a repository named `glacier-catalogue`. When in doubt, use the full `owner/repo` form.
 
-GLACIER clones the repository to your config directory and parses `catalogue.json` to display the catalogue.
+GLACIER checks that the repository contains a `catalogue.json` before cloning it to your config directory. Workflow repositories cannot be added as catalogues; use **Add Workflow** instead. A repository can only be added once — remove the existing catalogue first if you need to add it again.
+
+If a catalogue folder is left behind by a failed add (for example, from an older GLACIER version), it is listed in the **Catalogue loading results** dialog with a **Remove** button.
 
 ## Browsing a catalogue
 
