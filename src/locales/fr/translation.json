@@ -218,6 +218,7 @@
     "reset-defaults": "Rétablir les valeurs par défaut",
     "reset-done": "Paramètres rétablis aux valeurs par défaut",
     "last-run-banner": "Les paramètres ont été restaurés à partir de la dernière exécution de ce workflow ({{instance}}).",
+    "config-warning": "La configuration du catalogue pour ce workflow n'a pas pu être chargée ; les valeurs par défaut du schéma sont utilisées. Les détails figurent dans le journal de débogage.",
     "test-launch-title": "Options de test",
     "test-launch-instructions": "Sélectionnez des profils supplémentaires pour lancer le flux de travail de test (par défaut `docker` si présent).",
     "additional-test-profiles": "Profils de test supplémentaires",

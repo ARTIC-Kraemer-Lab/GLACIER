@@ -67,7 +67,7 @@ When you click **Launch**, GLACIER:
 | Option | Behaviour |
 |--------|-----------|
 | **Launch** | Starts the pipeline with selected profiles and parameters. |
-| **Test launch** | Available when a `test` profile exists. Runs with `test` plus any other selected profiles. |
+| **Test launch** | Available when a `test` profile exists. Runs with `test` plus any other selected profiles. Test launches use the input data defined by the test profile and are never used as the basis for remembered parameters. |
 
 ## Resume and restart
 

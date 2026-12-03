@@ -218,6 +218,7 @@
     "reset-defaults": "Reset to defaults",
     "reset-done": "Parameters reset to defaults",
     "last-run-banner": "Parameters were restored from the last run of this workflow ({{instance}}).",
+    "config-warning": "The catalogue configuration for this workflow could not be loaded; using the workflow schema defaults. Details are available in the debug log.",
     "test-launch-dropdown": "Test",
     "test-launch-title": "Test Options",
     "test-launch-instructions": "Select additional profiles to launch the test workflow with (default `docker` if present).",

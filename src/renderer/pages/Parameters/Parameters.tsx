@@ -337,7 +337,7 @@ export default function ParametersPage({
     if (!target) return;
     let result;
     try {
-      result = await API.runWorkflow(target, {}, { profile: test_profiles_str });
+      result = await API.runWorkflow(target, {}, { profile: test_profiles_str, testRun: true });
     } catch (err: any) {
       logMessage(`Error launching test workflow: ${err?.message ?? 'Unknown error'}`, 'error');
       return;
@@ -385,7 +385,7 @@ export default function ParametersPage({
           const schemaResult = await API.getWorkflowSchema(instance.workflow_version.path);
           if (!schemaResult.ok) return;
           rawSchema = schemaResult.data;
-          warnings.push('No instance configuration was found; using the current workflow schema.');
+          console.warn('No instance configuration was found; using the current workflow schema.');
         }
       }
 
@@ -606,8 +606,13 @@ export default function ParametersPage({
       )}
 
       {resolvedWarnings.length > 0 && (
-        <Alert severity="warning" sx={{ mt: 1, mb: 1 }} onClose={() => setResolvedWarnings([])}>
-          {resolvedWarnings.join(' ')}
+        <Alert
+          severity="warning"
+          sx={{ mt: 1, mb: 1 }}
+          title={resolvedWarnings.join('\n')}
+          onClose={() => setResolvedWarnings([])}
+        >
+          {t('parameters.config-warning')}
         </Alert>
       )}
 

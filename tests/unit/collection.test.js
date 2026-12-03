@@ -598,6 +598,97 @@ describe('Collection', () => {
       expect(prepared.lastRunFrom).toBeUndefined();
     });
 
+    it('never remembers parameters from a test launch', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [entryCatalogue({ name: 'my-workflow', repo: 'owner/repo' })];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      collection.settingsSet('rememberLastParams', true);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+      const real = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry(),
+        params: { max_cpus: 8 }
+      });
+      collection.workflow_instances.find((inst) => inst.id === real.id).status = 'running';
+      fs.writeFileSync(
+        path.join(real.path, 'glacier-run-mode.json'),
+        JSON.stringify({ mode: 'run' })
+      );
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('tiny-test');
+      const testRun = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry(),
+        params: { max_cpus: 99 }
+      });
+      collection.workflow_instances.find((inst) => inst.id === testRun.id).status = 'running';
+      fs.writeFileSync(
+        path.join(testRun.path, 'glacier-run-mode.json'),
+        JSON.stringify({ mode: 'test' })
+      );
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.max_cpus).toBe(8);
+      expect(prepared.lastRunFrom).toBe('happy-fox');
+    });
+
+    it('skips an empty launch when looking for remembered parameters', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [entryCatalogue({ name: 'my-workflow', repo: 'owner/repo' })];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      collection.settingsSet('rememberLastParams', true);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+      const real = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry(),
+        params: { max_cpus: 8 }
+      });
+      collection.workflow_instances.find((inst) => inst.id === real.id).status = 'running';
+
+      // Simulate a legacy test launch: no run-mode marker, empty params file.
+      vi.mocked(repo.generateUniqueName).mockReturnValue('empty-run');
+      const empty = await collection.createWorkflowInstance('owner/repo', 'v1.0', {
+        entry: entry()
+      });
+      collection.workflow_instances.find((inst) => inst.id === empty.id).status = 'running';
+      fs.writeFileSync(path.join(empty.path, 'glacier-params.json'), '{}');
+
+      vi.mocked(repo.generateUniqueName).mockReturnValue('draft-otter');
+      const prepared = await collection.prepareWorkflowInstance('owner/repo', 'v1.0', entry());
+      expect(prepared.params.max_cpus).toBe(8);
+      expect(prepared.lastRunFrom).toBe('happy-fox');
+    });
+
+    it('writes the run mode on launch and preserves it on resume', async () => {
+      collection.workflows = [makeWorkflow()];
+      collection.catalogues = [];
+      collection.settingsSet('autoOutdir', false);
+      collection.settingsSet('autoStoreDir', false);
+      vi.mocked(repo.getWorkflowSchema).mockResolvedValue({});
+      vi.mocked(repo.generateUniqueName).mockReturnValue('happy-fox');
+      vi.mocked(runner.runWorkflow).mockResolvedValue({
+        pid: 1234,
+        cmd: 'nextflow',
+        startTime: new Date().toISOString()
+      });
+
+      const instance = await collection.createWorkflowInstance('owner/repo', 'v1.0');
+      const modeFile = path.join(instance.path, 'glacier-run-mode.json');
+
+      await collection.runWorkflow(instance, {}, { testRun: true });
+      expect(JSON.parse(fs.readFileSync(modeFile, 'utf8'))).toEqual({ mode: 'test' });
+
+      await collection.runWorkflow(instance, {}, {});
+      expect(JSON.parse(fs.readFileSync(modeFile, 'utf8'))).toEqual({ mode: 'run' });
+
+      await collection.runWorkflow(instance, {}, { resume: true });
+      expect(JSON.parse(fs.readFileSync(modeFile, 'utf8'))).toEqual({ mode: 'run' });
+    });
+
     it('falls back to schema defaults for instances without provenance', async () => {
       collection.workflows = [makeWorkflow()];
       collection.catalogues = [];
@@ -618,7 +709,8 @@ describe('Collection', () => {
       const config = await collection.getWorkflowInstanceConfig(instance);
       expect(config.defaults).toEqual({ outdir: 'results', max_cpus: 4 });
       expect(config.managed).toEqual({});
-      expect(config.warnings.join(' ')).toMatch(/No instance metadata/);
+      // Legacy fallbacks are diagnostic only and must not be shown to users.
+      expect(config.warnings).toEqual([]);
     });
   });
 

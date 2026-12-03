@@ -1233,10 +1233,16 @@ export class Collection {
   private async resolveSchemaFor(
     workflow_version: WorkflowVersion,
     config?: CatalogueConfigFile
-  ): Promise<{ schema: Record<string, any>; warnings: string[] }> {
+  ): Promise<{ schema: Record<string, any> }> {
     const base = ((await getWorkflowSchema(workflow_version.path)) ?? {}) as Record<string, any>;
-    if (!config) return { schema: base, warnings: [] };
-    return applySchemaOverrides(base, config);
+    if (!config) return { schema: base };
+    const applied = applySchemaOverrides(base, config);
+    // Content warnings are catalogue-authoring details: keep them in the
+    // backend/app log for diagnostics rather than showing them to end users.
+    for (const warning of applied.warnings) {
+      console.warn(`Catalogue config: ${warning}`);
+    }
+    return { schema: applied.schema };
   }
 
   /**
@@ -1297,6 +1303,27 @@ export class Collection {
     }
   }
 
+  private readRunMode(instance: IWorkflowInstance): 'run' | 'test' | null {
+    const data = this.readJsonFile<{ mode?: string }>(
+      path.join(instance.path, 'glacier-run-mode.json')
+    );
+    if (data?.mode === 'test') return 'test';
+    if (data?.mode === 'run') return 'run';
+    return null;
+  }
+
+  /** Record whether the latest launch was a normal or a test run. */
+  private writeRunMode(instance: IWorkflowInstance, mode: 'run' | 'test'): void {
+    if (!instance?.path) return;
+    const result = safeFs.writeFileSync(
+      path.join(instance.path, 'glacier-run-mode.json'),
+      JSON.stringify({ mode }, null, 2)
+    );
+    if (!result.ok) {
+      console.warn(`Failed to record run mode for ${instance.id}: ${result.error.message}`);
+    }
+  }
+
   /**
    * Find the parameters the user actually changed on the most recent launched
    * instance of this workflow/entry. Values equal to that instance's recorded
@@ -1325,6 +1352,8 @@ export class Collection {
       const provenance = this.readJsonFile<InstanceProvenance>(
         path.join(inst.path, 'glacier-instance.json')
       );
+      // Test launches use profile-supplied data, not remembered values.
+      if (this.readRunMode(inst) === 'test') continue;
       // Keep entries with different configs isolated: an outbreak entry must
       // not inherit the surveillance entry's remembered values.
       if (configHash) {
@@ -1361,7 +1390,9 @@ export class Collection {
 
     for (const candidate of candidates) {
       const params = this.readJsonFile<Record<string, any>>(candidate.paramsFile);
-      if (!params) continue;
+      // A test launch (and any other launch without parameters) must not erase
+      // the values remembered from the last real run.
+      if (!params || Object.keys(params).length === 0) continue;
       const provenance = candidate.provenance;
       const previousBase = { ...(provenance?.defaults ?? {}), ...(provenance?.managed ?? {}) };
       const previouslyManaged = new Set(Object.keys(provenance?.managed ?? {}));
@@ -1404,11 +1435,7 @@ export class Collection {
     const resolved = this.findCatalogueEntry(entry, workflow_id);
     const loaded = this.loadEntryConfig(resolved, entry);
     const warnings = [...loaded.warnings];
-    const { schema, warnings: schemaWarnings } = await this.resolveSchemaFor(
-      workflow_version,
-      loaded.config
-    );
-    warnings.push(...schemaWarnings);
+    const { schema } = await this.resolveSchemaFor(workflow_version, loaded.config);
 
     const catalogueDefaults = {
       ...(resolved.workflow?.parameters ?? {}),
@@ -1440,7 +1467,8 @@ export class Collection {
       config_hash: loaded.hash,
       defaults,
       managed,
-      last_run_from: last.from ?? null
+      last_run_from: last.from ?? null,
+      warnings
     };
 
     return {
@@ -1753,13 +1781,12 @@ export class Collection {
           schema: {},
           defaults: {},
           managed: {},
-          warnings: ['Draft instances do not have a schema snapshot yet.']
+          warnings: []
         };
       }
       throw new Error(`Instance ${instance.id} not found in collection.`);
     }
 
-    const warnings: string[] = [];
     const provenance = this.readJsonFile<InstanceProvenance>(
       path.join(local_instance.path, 'glacier-instance.json')
     );
@@ -1775,8 +1802,8 @@ export class Collection {
         string,
         any
       >;
-      warnings.push(
-        'No schema snapshot was recorded for this instance; using the current workflow schema.'
+      console.info(
+        `No schema snapshot recorded for instance ${local_instance.id}; using the current workflow schema.`
       );
     }
 
@@ -1787,7 +1814,7 @@ export class Collection {
         managed: provenance.managed ?? {},
         lastRunFrom: provenance.last_run_from ?? null,
         provenance,
-        warnings
+        warnings: provenance.warnings ?? []
       };
     }
 
@@ -1814,8 +1841,8 @@ export class Collection {
         }
       }
     }
-    warnings.push(
-      'No instance metadata was recorded; defaults were reconstructed from the workflow schema.'
+    console.info(
+      `No instance metadata recorded for ${local_instance.id}; reconstructing defaults from the workflow schema.`
     );
     return {
       schema,
@@ -1823,7 +1850,7 @@ export class Collection {
       managed,
       lastRunFrom: null,
       provenance: null,
-      warnings
+      warnings: []
     };
   }
 
@@ -2581,6 +2608,12 @@ export class Collection {
     });
     if (!desc) {
       throw new Error(`Failed to start workflow instance ${instance.id}.`);
+    }
+    const runOpts = opts as { resume?: boolean; restart?: boolean; testRun?: boolean };
+    if (runOpts.testRun) {
+      this.writeRunMode(local_instance, 'test');
+    } else if (!runOpts.resume && !runOpts.restart) {
+      this.writeRunMode(local_instance, 'run');
     }
     local_instance.attachProcess(desc);
     local_instance.markLaunched();

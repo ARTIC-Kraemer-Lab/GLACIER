@@ -63,6 +63,8 @@ export interface InstanceProvenance {
   /** App-managed values (outdir/store_dir) for this instance */
   managed: Record<string, unknown>;
   last_run_from?: string | null;
+  /** Actionable problems (for example an unreadable catalogue config file) */
+  warnings?: string[];
 }
 
 /** Effective schema + defaults for an instance (draft or materialised). */

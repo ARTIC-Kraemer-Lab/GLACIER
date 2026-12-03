@@ -149,8 +149,6 @@ describe('Parameters defaults button', () => {
       }
     });
     renderPage();
-    expect(
-      await screen.findByText('Config patches unknown parameter "foo"; ignored.')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('parameters.config-warning')).toBeInTheDocument();
   });
 });
