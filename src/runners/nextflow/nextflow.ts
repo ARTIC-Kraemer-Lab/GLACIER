@@ -17,6 +17,8 @@ export interface IRunWorkflowOpts {
   resume?: boolean;
   restart?: boolean;
   profile?: string;
+  /** Test launches use profile-supplied data and are excluded from defaults memory. */
+  testRun?: boolean;
 }
 
 const is_windows = process.platform === 'win32';

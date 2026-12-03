@@ -486,6 +486,9 @@ function launchFilesSection(context: DebugReportContext): string {
       const files: Array<[string, string, number]> = [
         ['glacier-params.json', 'parameters passed to Nextflow', LIMITS.configBytes],
         ['glacier-profile.json', 'execution profile', LIMITS.configBytes],
+        ['glacier-run-mode.json', 'normal or test run marker', LIMITS.configBytes],
+        ['glacier-instance.json', 'instance provenance and applied defaults', LIMITS.configBytes],
+        ['glacier-schema.json', 'effective workflow schema snapshot', LIMITS.configBytes],
         ['nextflow.config', 'GLACIER-generated Nextflow config', LIMITS.configBytes],
         ['user.config', 'custom Nextflow config', LIMITS.configBytes]
       ];

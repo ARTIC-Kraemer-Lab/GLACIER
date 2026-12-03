@@ -1,0 +1,6 @@
+title: Sleep (default)
+defaults:
+  sleep_time: 3
+properties:
+  sleep_time:
+    description: Seconds to sleep (catalogue default 3).

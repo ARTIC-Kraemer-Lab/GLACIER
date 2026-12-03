@@ -718,6 +718,12 @@ export default function InstancesPage({
         <ParametersPage
           key={draftInstance.instance.id}
           instance={draftInstance.instance}
+          defaults={draftInstance.defaults}
+          managed={draftInstance.managed}
+          lastRunFrom={draftInstance.lastRunFrom}
+          initialSchema={draftInstance.schema}
+          configWarnings={draftInstance.warnings}
+          entry={draftInstance.entry}
           refreshInstancesList={refreshInstancesList}
           showHiddenParams={showHiddenParams}
           logMessage={logMessage}

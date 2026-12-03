@@ -21,11 +21,14 @@ Renders the workflow's `README.md` so you can review documentation before runnin
 Shows the `LICENSE` file from the workflow repository.
 
 ### Params
-The main configuration view. GLACIER reads the workflow's `nextflow_schema.json` and renders a JSON Forms form. You can:
+The main configuration view. GLACIER reads the workflow's effective schema (the workflow's `nextflow_schema.json`, optionally patched by the catalogue entry) and renders a JSON Forms form. You can:
 
 - Edit parameter values directly in the form.
 - **Load parameters** from a `.json` file on disk.
 - **Save parameters** to a `.json` file for reuse.
+- **Defaults** to discard edits and remembered values and restore the catalogue/schema defaults plus the instance's output directory.
+
+New instances start with values changed in the last launched run of the same workflow entry. Output and store directories are always recalculated. Disable this behaviour with **Settings → Advanced options → Remember last used parameters**.
 
 ### Execution profiles
 
@@ -64,7 +67,7 @@ When you click **Launch**, GLACIER:
 | Option | Behaviour |
 |--------|-----------|
 | **Launch** | Starts the pipeline with selected profiles and parameters. |
-| **Test launch** | Available when a `test` profile exists. Runs with `test` plus any other selected profiles. |
+| **Test launch** | Available when a `test` profile exists. Runs with `test` plus any other selected profiles. Test launches use the input data defined by the test profile and are never used as the basis for remembered parameters. |
 
 ## Resume and restart
 

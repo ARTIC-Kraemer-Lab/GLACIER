@@ -43,6 +43,17 @@ import { settings, StoreSchema } from './settings.js';
 import { importShard, queryShardStatus } from './shard.js';
 import { collectDebugReport, DebugReportAppLog, DebugReportInstance } from './diagnostics.js';
 import { getBackendLogs } from './app-log.js';
+import {
+  applySchemaOverrides,
+  extractSchemaDefaults,
+  loadCatalogueConfig
+} from './catalogue-config.js';
+import {
+  CatalogueConfigFile,
+  CatalogueEntryRef,
+  InstanceConfig,
+  InstanceProvenance
+} from '../types/catalogue.js';
 
 // Should remove imports from specific runners
 import { getAvailableProfiles } from '../runners/nextflow/nextflow.js';
@@ -93,6 +104,10 @@ export interface CatalogueWorkflow {
   description?: string;
   hidden?: boolean;
   parameters?: Record<string, any>;
+  /** Optional schema override file inside the catalogue repository */
+  config?: string;
+  /** Populated during parsing when the override file cannot be loaded */
+  config_error?: string;
   /** Source remote for offline-imported (shard) workflows, used for update checks */
   url?: string;
 }
@@ -1156,53 +1171,324 @@ export class Collection {
   }
 
   /**
-   * Parameters a new instance starts with: catalogue defaults plus the
-   * app-managed store_dir/outdir values derived from the workflow schema.
-   * `managed` is returned separately so it can be re-applied over caller
-   * parameters when a draft is materialised.
+   * Locate the catalogue entry the user launched from. When no entry context
+   * is available (older clients, user workflows) fall back to the first entry
+   * that references the repository, preserving the pre-#355 behaviour.
    */
-  private async buildDefaultParams(
+  private findCatalogueEntry(
+    entry: CatalogueEntryRef | undefined,
+    workflow_id: string
+  ): { catalogue?: Catalogue; section?: CatalogueSection; workflow?: CatalogueWorkflow } {
+    if (entry?.catalogue) {
+      const catalogue = this.catalogues.find(
+        (cat) => cat.source === entry.catalogue || cat.name === entry.catalogue
+      );
+      if (catalogue) {
+        const section =
+          (catalogue.sections || []).find((s) => s.name === entry.section) ??
+          (catalogue.sections || []).find((s) =>
+            (s.workflows || []).some(
+              (w) => w.name === entry.workflow || (entry.repo ? w.repo === entry.repo : false)
+            )
+          );
+        const workflow =
+          (section?.workflows || []).find((w) => w.name === entry.workflow) ??
+          (section?.workflows || []).find((w) => (entry.repo ? w.repo === entry.repo : false));
+        if (workflow) return { catalogue, section, workflow };
+      }
+    }
+    for (const catalogue of this.catalogues) {
+      for (const section of catalogue.sections || []) {
+        const workflow = (section.workflows || []).find((w) => w.repo === workflow_id);
+        if (workflow) return { catalogue, section, workflow };
+      }
+    }
+    return {};
+  }
+
+  /** Load the schema override file referenced by a catalogue entry, if any. */
+  private loadEntryConfig(
+    resolved: { catalogue?: Catalogue; workflow?: CatalogueWorkflow },
+    entry?: CatalogueEntryRef
+  ): { config?: CatalogueConfigFile; hash?: string; relPath?: string; warnings: string[] } {
+    const relPath = entry?.config ?? resolved.workflow?.config;
+    if (!relPath) return { warnings: [] };
+    const baseDir = resolved.catalogue?.base_dir;
+    if (!baseDir) {
+      return {
+        warnings: [`Cannot load catalogue config "${relPath}": catalogue directory is unknown.`]
+      };
+    }
+    try {
+      const loaded = loadCatalogueConfig(baseDir, relPath);
+      return { config: loaded.config, hash: loaded.hash, relPath, warnings: [] };
+    } catch (err: any) {
+      return {
+        relPath,
+        warnings: [err?.message ?? `Failed to load catalogue config "${relPath}".`]
+      };
+    }
+  }
+
+  private async resolveSchemaFor(
+    workflow_version: WorkflowVersion,
+    config?: CatalogueConfigFile
+  ): Promise<{ schema: Record<string, any> }> {
+    const base = ((await getWorkflowSchema(workflow_version.path)) ?? {}) as Record<string, any>;
+    if (!config) return { schema: base };
+    const applied = applySchemaOverrides(base, config);
+    // Content warnings are catalogue-authoring details: keep them in the
+    // backend/app log for diagnostics rather than showing them to end users.
+    for (const warning of applied.warnings) {
+      console.warn(`Catalogue config: ${warning}`);
+    }
+    return { schema: applied.schema };
+  }
+
+  /**
+   * Compute the app-managed store_dir/outdir values for an instance. These
+   * always win over catalogue defaults and remembered parameters.
+   */
+  private async computeManagedParams(
+    schema: Record<string, any>,
     workflow_id: string,
     workflow: Workflow,
     workflow_version: WorkflowVersion,
     instance_name: string,
     createDirs: boolean
-  ): Promise<{ defaults: Record<string, any>; managed: Record<string, any> }> {
-    const defaults: Record<string, any> = {};
-    for (const cat of this.catalogues) {
-      for (const section of cat.sections) {
-        const wf = section.workflows.find((w: any) => w.repo === workflow_id);
-        if (wf?.parameters) {
-          Object.assign(defaults, wf.parameters);
-          break;
+  ): Promise<Record<string, any>> {
+    const managed: Record<string, any> = {};
+    if (!this.settingsGet('autoStoreDir') && !this.settingsGet('autoOutdir')) return managed;
+
+    const { owner } = parseRepoUrl(workflow_id);
+    const repo_and_version = `${workflow.repo}@${workflow_version.version}`;
+    if (this.settingsGet('autoStoreDir')) {
+      const storeDirKey = findStoreDirKey(schema);
+      if (storeDirKey) {
+        const storeDirPath = getStoreDirPath();
+        managed[storeDirKey] = storeDirPath;
+        if (createDirs) safeFs.mkdirSync(storeDirPath, { recursive: true });
+      }
+    }
+    if (this.settingsGet('autoOutdir')) {
+      const outdirKey = findOutdirKey(schema);
+      if (outdirKey) {
+        const outputDir = path.join(getOutputPath(), owner, repo_and_version, instance_name);
+        managed[outdirKey] = outputDir;
+        if (createDirs) safeFs.mkdirSync(outputDir, { recursive: true });
+      }
+    }
+    return managed;
+  }
+
+  private readInstanceDatabase(): any | null {
+    const db_path = path.join(this.root_path, instance_database_file);
+    if (!safeFs.existsSync(db_path)) return null;
+    const raw = safeFs.readFileSync(db_path);
+    if (!raw.ok) return null;
+    try {
+      return JSON.parse(raw.data);
+    } catch {
+      return null;
+    }
+  }
+
+  private readJsonFile<T>(file: string): T | null {
+    const raw = safeFs.readFileSync(file);
+    if (!raw.ok) return null;
+    try {
+      return JSON.parse(raw.data) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private readRunMode(instance: IWorkflowInstance): 'run' | 'test' | null {
+    const data = this.readJsonFile<{ mode?: string }>(
+      path.join(instance.path, 'glacier-run-mode.json')
+    );
+    if (data?.mode === 'test') return 'test';
+    if (data?.mode === 'run') return 'run';
+    return null;
+  }
+
+  /** Record whether the latest launch was a normal or a test run. */
+  private writeRunMode(instance: IWorkflowInstance, mode: 'run' | 'test'): void {
+    if (!instance?.path) return;
+    const result = safeFs.writeFileSync(
+      path.join(instance.path, 'glacier-run-mode.json'),
+      JSON.stringify({ mode }, null, 2)
+    );
+    if (!result.ok) {
+      console.warn(`Failed to record run mode for ${instance.id}: ${result.error.message}`);
+    }
+  }
+
+  /**
+   * Find the parameters the user actually changed on the most recent launched
+   * instance of this workflow/entry. Values equal to that instance's recorded
+   * defaults are not carried forward, so catalogue/schema default updates
+   * still reach repeat users.
+   */
+  private findLastRunParams(
+    workflow_version: WorkflowVersion,
+    configHash: string | undefined,
+    managedKeys: Set<string>
+  ): { params: Record<string, any>; from?: string } {
+    if (this.settingsGet('rememberLastParams') === false) return { params: {} };
+
+    const db = this.readInstanceDatabase();
+    const candidates: Array<{
+      instance: WorkflowInstance;
+      provenance: InstanceProvenance | null;
+      time: string;
+      paramsFile: string;
+    }> = [];
+
+    for (const inst of this.workflow_instances) {
+      if (inst.draft || !inst.id) continue;
+      if (inst.workflow_version?.id !== workflow_version.id) continue;
+
+      const provenance = this.readJsonFile<InstanceProvenance>(
+        path.join(inst.path, 'glacier-instance.json')
+      );
+      // Test launches use profile-supplied data, not remembered values.
+      if (this.readRunMode(inst) === 'test') continue;
+      // Keep entries with different configs isolated: an outbreak entry must
+      // not inherit the surveillance entry's remembered values.
+      if (configHash) {
+        if (provenance?.config_hash !== configHash) continue;
+      } else if (provenance?.config_hash) {
+        continue;
+      }
+
+      const run = db?.runs?.find((r: any) => r.id === inst.id);
+      const entries: any[] = run?.runs ?? [];
+      const hasLaunch =
+        (inst.status !== undefined && inst.status !== WorkflowStatus.Created) ||
+        entries.some((entry: any) => entry?.status !== 'created');
+      if (!hasLaunch) continue;
+
+      const paramsFile = path.join(inst.path, 'glacier-params.json');
+      if (!safeFs.existsSync(paramsFile)) continue;
+      const times = entries
+        .map((entry: any) => entry?.datetime)
+        .filter(Boolean)
+        .sort() as string[];
+      let time = times.length > 0 ? times[times.length - 1] : '';
+      if (!time) {
+        try {
+          time = fs.statSync(paramsFile).mtime.toISOString();
+        } catch {
+          /* ignore */
         }
       }
-      if (Object.keys(defaults).length > 0) break;
+      candidates.push({ instance: inst, provenance, time, paramsFile });
     }
 
-    const managed: Record<string, any> = {};
-    if (this.settingsGet('autoStoreDir') || this.settingsGet('autoOutdir')) {
-      const schema = await getWorkflowSchema(workflow_version.path);
-      const { owner } = parseRepoUrl(workflow_id);
-      const repo_and_version = `${workflow.repo}@${workflow_version.version}`;
-      if (this.settingsGet('autoStoreDir')) {
-        const storeDirKey = findStoreDirKey(schema);
-        if (storeDirKey) {
-          const storeDirPath = getStoreDirPath();
-          managed[storeDirKey] = storeDirPath;
-          if (createDirs) safeFs.mkdirSync(storeDirPath, { recursive: true });
+    candidates.sort((a, b) => b.time.localeCompare(a.time));
+
+    for (const candidate of candidates) {
+      const params = this.readJsonFile<Record<string, any>>(candidate.paramsFile);
+      // A test launch (and any other launch without parameters) must not erase
+      // the values remembered from the last real run.
+      if (!params || Object.keys(params).length === 0) continue;
+      const provenance = candidate.provenance;
+      const previousBase = { ...(provenance?.defaults ?? {}), ...(provenance?.managed ?? {}) };
+      const previouslyManaged = new Set(Object.keys(provenance?.managed ?? {}));
+      const diff: Record<string, any> = {};
+      for (const [key, value] of Object.entries(params)) {
+        if (managedKeys.has(key) || previouslyManaged.has(key)) continue;
+        if (
+          provenance &&
+          JSON.stringify(value) === JSON.stringify(previousBase[key] ?? undefined)
+        ) {
+          continue;
         }
+        diff[key] = value;
       }
-      if (this.settingsGet('autoOutdir')) {
-        const outdirKey = findOutdirKey(schema);
-        if (outdirKey) {
-          const outputDir = path.join(getOutputPath(), owner, repo_and_version, instance_name);
-          managed[outdirKey] = outputDir;
-          if (createDirs) safeFs.mkdirSync(outputDir, { recursive: true });
-        }
-      }
+      return { params: diff, from: candidate.instance.name };
     }
-    return { defaults, managed };
+    return { params: {} };
+  }
+
+  /**
+   * Resolve everything a new instance needs: effective schema, catalogue
+   * defaults, remembered parameters, managed paths and provenance.
+   */
+  private async resolveInstanceDefaults(
+    workflow_id: string,
+    workflow: Workflow,
+    workflow_version: WorkflowVersion,
+    instance_name: string,
+    createDirs: boolean,
+    entry?: CatalogueEntryRef
+  ): Promise<{
+    defaults: Record<string, any>;
+    lastParams: Record<string, any>;
+    managed: Record<string, any>;
+    lastRunFrom?: string;
+    schema: Record<string, any>;
+    warnings: string[];
+    provenance: InstanceProvenance;
+  }> {
+    const resolved = this.findCatalogueEntry(entry, workflow_id);
+    const loaded = this.loadEntryConfig(resolved, entry);
+    const warnings = [...loaded.warnings];
+    const { schema } = await this.resolveSchemaFor(workflow_version, loaded.config);
+
+    const catalogueDefaults = {
+      ...(resolved.workflow?.parameters ?? {}),
+      ...(loaded.config?.defaults ?? {})
+    };
+    const defaults = { ...extractSchemaDefaults(schema), ...catalogueDefaults };
+    const managed = await this.computeManagedParams(
+      schema,
+      workflow_id,
+      workflow,
+      workflow_version,
+      instance_name,
+      createDirs
+    );
+    const last = this.findLastRunParams(
+      workflow_version,
+      loaded.hash,
+      new Set(Object.keys(managed))
+    );
+
+    const provenance: InstanceProvenance = {
+      version: 1,
+      workflow: workflow_id,
+      workflow_version: workflow_version.version,
+      catalogue: resolved.catalogue?.source,
+      section: resolved.section?.name,
+      entry: resolved.workflow?.name,
+      config: loaded.relPath,
+      config_hash: loaded.hash,
+      defaults,
+      managed,
+      last_run_from: last.from ?? null,
+      warnings
+    };
+
+    return {
+      defaults,
+      lastParams: last.params,
+      managed,
+      lastRunFrom: last.from,
+      schema,
+      warnings,
+      provenance
+    };
+  }
+
+  /** Write a JSON metadata file next to an instance, atomically. */
+  private async writeJsonFile(filename: string, value: unknown, label: string): Promise<void> {
+    try {
+      await safeFs.writeFileAtomic(filename, JSON.stringify(value, null, 2));
+    } catch (err: any) {
+      throw new Error(`Failed to write ${label}: ${err?.message ?? 'Unknown error'}`);
+    }
   }
 
   /** Write parameters atomically so concurrent readers never see partial JSON. */
@@ -1222,10 +1508,17 @@ export class Collection {
    */
   async prepareWorkflowInstance(
     workflow_id: string,
-    version: string
+    version: string,
+    entry?: CatalogueEntryRef
   ): Promise<{
     instance: IWorkflowInstance;
     params: IWorkflowParams;
+    defaults: Record<string, any>;
+    managed: Record<string, any>;
+    lastRunFrom?: string;
+    schema: Record<string, any>;
+    warnings: string[];
+    entry?: CatalogueEntryRef;
     workflow_id: string;
     version: string;
   }> {
@@ -1234,14 +1527,15 @@ export class Collection {
     const repo_and_version = `${workflow.repo}@${workflow_version.version}`;
     const existing_ids = this.workflow_instances.map((inst) => inst.id);
     const instance_name = generateUniqueName(existing_ids);
-    const { defaults, managed } = await this.buildDefaultParams(
+    const resolved = await this.resolveInstanceDefaults(
       workflow_id,
       workflow,
       workflow_version,
       instance_name,
-      false
+      false,
+      entry
     );
-    const params = { ...defaults, ...managed };
+    const params = { ...resolved.defaults, ...resolved.lastParams, ...resolved.managed };
     const instance = new WorkflowInstance({
       id: '',
       name: instance_name,
@@ -1251,13 +1545,24 @@ export class Collection {
       params,
       draft: true
     });
-    return { instance, params, workflow_id: `${owner}/${workflow.repo}`, version };
+    return {
+      instance,
+      params,
+      defaults: resolved.defaults,
+      managed: resolved.managed,
+      lastRunFrom: resolved.lastRunFrom,
+      schema: resolved.schema,
+      warnings: resolved.warnings,
+      entry,
+      workflow_id: `${owner}/${workflow.repo}`,
+      version
+    };
   }
 
   async createWorkflowInstance(
     workflow_id: string,
     version: string,
-    opts: { name?: string; params?: IWorkflowParams } = {}
+    opts: { name?: string; params?: IWorkflowParams; entry?: CatalogueEntryRef } = {}
   ): Promise<IWorkflowInstance> {
     const { owner } = parseRepoUrl(workflow_id);
     const { workflow, workflow_version } = this.resolveWorkflowVersion(workflow_id, version);
@@ -1273,21 +1578,42 @@ export class Collection {
     const instance_path = path.join(this.instances_path, owner, repo_and_version, instance_name);
     this.ensurePathExists(instance_path);
 
-    // Catalogue defaults, overlaid with the app-managed store_dir/outdir values
-    // and finally by any parameters carried over from a draft, so explicit
-    // edits win. If the draft's reserved name was taken the managed paths are
-    // recomputed for the new name and must win over the stale draft values.
-    const { defaults, managed } = await this.buildDefaultParams(
+    // Catalogue defaults, overlaid with remembered parameters and the
+    // app-managed store_dir/outdir values, then any parameters carried over
+    // from a draft so explicit edits win. If the draft's reserved name was
+    // taken the managed paths are recomputed for the new name and must win
+    // over the stale draft values.
+    const resolved = await this.resolveInstanceDefaults(
       workflow_id,
       workflow,
       workflow_version,
       instance_name,
-      true
+      true,
+      opts.entry
     );
-    const params: Record<string, any> = { ...defaults, ...managed, ...(opts.params ?? {}) };
+    const params: Record<string, any> = {
+      ...resolved.defaults,
+      ...resolved.lastParams,
+      ...resolved.managed,
+      ...(opts.params ?? {})
+    };
     if (opts.params && !reservedNameUsed) {
-      Object.assign(params, managed);
+      Object.assign(params, resolved.managed);
     }
+
+    // Snapshot provenance and the effective schema so later catalogue edits
+    // cannot change an instance that already exists.
+    await this.writeJsonFile(
+      path.join(instance_path, 'glacier-instance.json'),
+      resolved.provenance,
+      'instance metadata'
+    );
+    await this.writeJsonFile(
+      path.join(instance_path, 'glacier-schema.json'),
+      resolved.schema,
+      'instance schema'
+    );
+
     if (Object.keys(params).length > 0) {
       await this.writeParamsFile(path.join(instance_path, 'glacier-params.json'), params);
     }
@@ -1438,6 +1764,94 @@ export class Collection {
     }
     console.warn(`Profile file ${filename} is corrupt or empty, returning null.`);
     return null;
+  }
+
+  /**
+   * Effective schema, defaults and provenance for an instance. Uses the
+   * snapshot written at materialisation so catalogue edits do not retroactively
+   * change an existing instance. Legacy instances fall back to the workflow
+   * schema and keep their current managed paths so a defaults reset cannot
+   * discard them.
+   */
+  async getWorkflowInstanceConfig(instance: IWorkflowInstance): Promise<InstanceConfig> {
+    const local_instance = this.workflow_instances.find((inst) => inst.id === instance.id);
+    if (!local_instance) {
+      if (instance?.draft) {
+        return {
+          schema: {},
+          defaults: {},
+          managed: {},
+          warnings: []
+        };
+      }
+      throw new Error(`Instance ${instance.id} not found in collection.`);
+    }
+
+    const provenance = this.readJsonFile<InstanceProvenance>(
+      path.join(local_instance.path, 'glacier-instance.json')
+    );
+    const schemaSnapshot = this.readJsonFile<Record<string, any>>(
+      path.join(local_instance.path, 'glacier-schema.json')
+    );
+
+    let schema: Record<string, any>;
+    if (schemaSnapshot && Object.keys(schemaSnapshot).length > 0) {
+      schema = schemaSnapshot;
+    } else {
+      schema = ((await getWorkflowSchema(local_instance.workflow_version.path)) ?? {}) as Record<
+        string,
+        any
+      >;
+      console.info(
+        `No schema snapshot recorded for instance ${local_instance.id}; using the current workflow schema.`
+      );
+    }
+
+    if (provenance) {
+      return {
+        schema,
+        defaults: provenance.defaults ?? {},
+        managed: provenance.managed ?? {},
+        lastRunFrom: provenance.last_run_from ?? null,
+        provenance,
+        warnings: provenance.warnings ?? []
+      };
+    }
+
+    // Legacy instance predating the snapshot files: keep any values that look
+    // like managed paths so resetting does not clear outdir/store_dir.
+    const managed: Record<string, any> = {};
+    const params = this.readJsonFile<Record<string, any>>(
+      path.join(local_instance.path, 'glacier-params.json')
+    );
+    if (params) {
+      const isUnder = (base: string, value: unknown): boolean => {
+        if (typeof value !== 'string' || !value) return false;
+        const relative = path.relative(path.resolve(base), path.resolve(value));
+        return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative);
+      };
+      const outputRoot = getOutputPath();
+      const storeRoot = getStoreDirPath();
+      for (const key of ['outdir', 'outputDir', 'output_dir']) {
+        if (key in params && isUnder(outputRoot, params[key])) managed[key] = params[key];
+      }
+      for (const key of ['store_dir', 'storedir', 'store-dir']) {
+        if (key in params && (params[key] === storeRoot || isUnder(storeRoot, params[key]))) {
+          managed[key] = params[key];
+        }
+      }
+    }
+    console.info(
+      `No instance metadata recorded for ${local_instance.id}; reconstructing defaults from the workflow schema.`
+    );
+    return {
+      schema,
+      defaults: { ...extractSchemaDefaults(schema) },
+      managed,
+      lastRunFrom: null,
+      provenance: null,
+      warnings: []
+    };
   }
 
   async updateWorkflowInstanceStatus(instance: IWorkflowInstance): Promise<string> {
@@ -2195,6 +2609,12 @@ export class Collection {
     if (!desc) {
       throw new Error(`Failed to start workflow instance ${instance.id}.`);
     }
+    const runOpts = opts as { resume?: boolean; restart?: boolean; testRun?: boolean };
+    if (runOpts.testRun) {
+      this.writeRunMode(local_instance, 'test');
+    } else if (!runOpts.resume && !runOpts.restart) {
+      this.writeRunMode(local_instance, 'run');
+    }
     local_instance.attachProcess(desc);
     local_instance.markLaunched();
     this.recordRunWorkflow(instance);
@@ -2511,6 +2931,7 @@ export class Collection {
             }
             js['source'] = `${owner}/${repo}`;
             js['base_dir'] = repoPath;
+            this.annotateCatalogueConfigErrors(js);
             if (js['scheme_url']) {
               try {
                 const response = await fetch(js['scheme_url']);
@@ -2572,7 +2993,7 @@ export class Collection {
     };
   }
 
-  private validateCatalogueContents(js: any) {
+  private validateCatalogueContents(js: any, baseDir?: string) {
     if (
       !js ||
       typeof js !== 'object' ||
@@ -2581,6 +3002,73 @@ export class Collection {
       !Array.isArray(js.sections)
     ) {
       throw new Error('Invalid catalogue.json: expected a non-empty name and a sections array.');
+    }
+    for (const section of js.sections) {
+      if (!section || typeof section !== 'object' || typeof section.name !== 'string') {
+        throw new Error('Invalid catalogue.json: every section must have a name.');
+      }
+      if (!Array.isArray(section.workflows)) {
+        throw new Error(
+          `Invalid catalogue.json: section "${section.name}" must contain a workflows array.`
+        );
+      }
+      for (const workflow of section.workflows) {
+        if (!workflow || typeof workflow !== 'object') {
+          throw new Error(
+            `Invalid catalogue.json: section "${section.name}" contains an invalid workflow entry.`
+          );
+        }
+        if (typeof workflow.name !== 'string' || typeof workflow.repo !== 'string') {
+          throw new Error(
+            `Invalid catalogue.json: every workflow in section "${section.name}" needs a name and repo.`
+          );
+        }
+        if (
+          workflow.parameters !== undefined &&
+          (typeof workflow.parameters !== 'object' ||
+            workflow.parameters === null ||
+            Array.isArray(workflow.parameters))
+        ) {
+          throw new Error(
+            `Invalid catalogue.json: workflow "${workflow.name}" parameters must be an object.`
+          );
+        }
+        if (workflow.config !== undefined) {
+          if (typeof workflow.config !== 'string' || !workflow.config.trim()) {
+            throw new Error(
+              `Invalid catalogue.json: workflow "${workflow.name}" config must be a non-empty string.`
+            );
+          }
+          if (baseDir) {
+            try {
+              loadCatalogueConfig(baseDir, workflow.config);
+            } catch (err: any) {
+              throw new Error(
+                `Invalid catalogue.json: workflow "${workflow.name}" config: ${
+                  err?.message ?? 'failed to load'
+                }`
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /** Record override-file load failures without dropping the whole catalogue. */
+  private annotateCatalogueConfigErrors(catalogue: Catalogue) {
+    if (!catalogue?.base_dir) return;
+    for (const section of catalogue.sections || []) {
+      for (const workflow of section.workflows || []) {
+        if (!workflow?.config) continue;
+        try {
+          loadCatalogueConfig(catalogue.base_dir, workflow.config);
+          delete workflow.config_error;
+        } catch (err: any) {
+          workflow.config_error = err?.message ?? 'Invalid catalogue config file.';
+          console.warn(`Catalogue ${catalogue.source}: ${workflow.config_error}`);
+        }
+      }
     }
   }
 
@@ -2651,7 +3139,7 @@ export class Collection {
         );
       }
       const js = JSON.parse(catRead.data);
-      this.validateCatalogueContents(js);
+      this.validateCatalogueContents(js, cloned.path);
       js['source'] = url;
       js['base_dir'] = cloned.path;
     } catch (err) {
@@ -3367,6 +3855,7 @@ export class Collection {
     const cat = JSON.parse(raw.data);
     if (!cat?.sections || !cat?.name)
       throw new Error('Invalid catalogue JSON: missing name or sections');
+    this.validateCatalogueContents(cat);
     const dest = path.join(this.catalogues_path, 'local', cat.name);
     const destFile = path.join(dest, 'catalogue.json');
     this.ensurePathExists(dest);

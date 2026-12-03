@@ -103,10 +103,54 @@ Example `catalogue.json`:
 
 Each workflow entry can also include an optional `description`, which is shown on the workflow card (clamped to two lines, with the full text available on hover). It is display-only and is not used when launching the workflow.
 
+### Catalogue-specific workflow configs
+
+The same workflow repository can appear in more than one catalogue (or more than one section) with different defaults, hidden parameters and labels. Point the entry at a schema override file stored in the catalogue repository:
+
+```json
+{
+  "name": "BDBV outbreak analysis",
+  "repo": "INRB-UMIE/bdbv-genepi-nf",
+  "version": "v1.2.0",
+  "config": "configs/bdbv-genepi-nf/outbreak.yaml"
+}
+```
+
+The `config` path is relative to the catalogue repository. YAML (`.yaml`/`.yml`) and JSON are accepted. A patch file can contain:
+
+```yaml
+title: BDBV outbreak analysis
+defaults:
+  primer_set: BDBV
+hidden: [email, generate_report]
+properties:
+  primer_set:
+    description: BDBV primer scheme
+categories:
+  Input/output options:
+    order: [input, outdir, primer_set]
+```
+
+| Key | Effect |
+|-----|--------|
+| `title` | Sets the schema title (shown in schema metadata); the entry's `name` is used as the workflow label on the Parameters page |
+| `defaults` | Values applied when a new instance is started |
+| `hidden` | Parameters hidden from the form (still visible with **Show hidden params**) |
+| `properties` | Patches any property in the workflow schema (description, enum, ...) |
+| `categories` | Renames, reorders or hides parameters within a schema section |
+| `outputs` | Named outputs reserved for future meta-workflow support |
+
+Hidden parameters are removed from the schema's `required` list so validation is not blocked. Unknown parameter names produce a warning on the Parameters page rather than failing the launch.
+
+A file that contains a complete schema (`$schema`, `allOf`, `$defs`, ...) and none of the directive keys above is used as a full replacement for `nextflow_schema.json`. Prefer patch files: they keep working when the upstream schema adds parameters.
+
+The effective merged schema is snapshotted into the instance directory when the instance is created, so later catalogue edits do not change an existing run.
+
 The precedence for parameter values (highest to lowest) is:
 
 1. **User settings** — Auto-resolved values like `outdir` and `store_dir` from GLACIER settings
-2. **Catalogue defaults** — The `parameters` object in the catalogue entry
-3. **Schema defaults** — Defaults defined in the workflow's `nextflow_schema.json`
+2. **Last run** — Values the user changed on the most recent launched instance of the same workflow entry (disable with **Remember last used parameters**)
+3. **Catalogue config** — The `defaults` object in the override file, over the entry's `parameters`
+4. **Schema defaults** — Defaults defined in the workflow's `nextflow_schema.json`
 
-This means catalogue defaults are a convenient starting point, and they can be overridden by GLACIER's auto-resolution settings or by direct changes in the Parameters form.
+This means catalogue defaults are a convenient starting point, and they can be overridden by remembered values, GLACIER's auto-resolution settings, or direct changes in the Parameters form. Use **Defaults** on the Parameters page to discard remembered and edited values.

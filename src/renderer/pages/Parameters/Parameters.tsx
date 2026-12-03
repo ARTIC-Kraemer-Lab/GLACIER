@@ -11,7 +11,12 @@ import {
   Alert,
   Menu,
   MenuItem,
-  ButtonGroup
+  ButtonGroup,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogContentText,
+  DialogActions
 } from '@mui/material';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import { createDefaultValue } from '@jsonforms/core';
@@ -64,12 +69,36 @@ validationAjv.addFormat('path', {
   validate: (v: string) => typeof v === 'string' && v.length > 0
 });
 
+/** Deterministic JSON stringify used to compare parameter sets. */
+function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .filter((key) => record[key] !== undefined)
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+function sameParams(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  return stableStringify(a) === stableStringify(b);
+}
+
 function TabPanel({ children, value, index }) {
   return value === index ? <Box sx={{ p: 2, flexGrow: 1 }}>{children}</Box> : null;
 }
 
 export default function ParametersPage({
   instance,
+  defaults,
+  managed,
+  lastRunFrom,
+  initialSchema,
+  configWarnings,
+  entry,
   refreshInstancesList,
   showHiddenParams,
   logMessage,
@@ -85,6 +114,12 @@ export default function ParametersPage({
 
   const [params, setParams] = useState<Record<string, unknown>>({});
   const [schema, setSchema] = useState<Record<string, unknown> | null>({});
+  const [instanceDefaults, setInstanceDefaults] = useState<Record<string, unknown>>(defaults ?? {});
+  const [instanceManaged, setInstanceManaged] = useState<Record<string, unknown>>(managed ?? {});
+  const [lastRunSource, setLastRunSource] = useState<string | null>(lastRunFrom ?? null);
+  const [resolvedWarnings, setResolvedWarnings] = useState<string[]>(configWarnings ?? []);
+  const [entryName, setEntryName] = useState<string | null>(entry?.workflow ?? null);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [allProfiles, setAllProfiles] = useState<string[]>([]);
   const [defaultProfile, setDefaultProfile] = useState<string>('standard');
   const [tabSelected, setTabSelected] = React.useState(startOnParamsTab ? 2 : 0);
@@ -279,13 +314,32 @@ export default function ParametersPage({
     }
   };
 
+  const resetParams = useMemo(() => {
+    const schemaDefaults =
+      schema && Object.keys(schema).length > 0 ? (createDefaultValue(schema, schema) ?? {}) : {};
+    return { ...schemaDefaults, ...instanceDefaults, ...instanceManaged };
+  }, [schema, instanceDefaults, instanceManaged]);
+
+  const isAtDefaults = sameParams(params, resetParams);
+
+  const onResetDefaults = () => {
+    userInteractedRef.current = true;
+    userEditedRef.current = true;
+    setParams(resetParams);
+    setTabSelected(2);
+    setLastRunSource(null);
+    scheduleAutosave(resetParams);
+    setResetDialogOpen(false);
+    logMessage(t('parameters.reset-done'));
+  };
+
   const onTestLaunchWorkflow = async (testProfiles) => {
     const test_profiles_str = testProfiles.join(',');
     const target = await resolveInstance({}, true);
     if (!target) return;
     let result;
     try {
-      result = await API.runWorkflow(target, {}, { profile: test_profiles_str });
+      result = await API.runWorkflow(target, {}, { profile: test_profiles_str, testRun: true });
     } catch (err: any) {
       logMessage(`Error launching test workflow: ${err?.message ?? 'Unknown error'}`, 'error');
       return;
@@ -314,9 +368,31 @@ export default function ParametersPage({
       return profiles || ['standard'];
     };
     const get_schema = async (profiles: string[]) => {
-      const schemaResult = await API.getWorkflowSchema(instance.workflow_version.path);
-      if (!schemaResult.ok) return;
-      let schema = schemaResult.data;
+      let rawSchema: Record<string, any> = initialSchema ?? {};
+      let serverDefaults: Record<string, unknown> = defaults ?? {};
+      let serverManaged: Record<string, unknown> = managed ?? {};
+      let resolvedLastRun: string | null = lastRunFrom ?? null;
+      const warnings: string[] = [...(configWarnings ?? [])];
+
+      if (!initialSchema) {
+        const configResult = await API.getWorkflowInstanceConfig(instance);
+        if (configResult.ok && configResult.data) {
+          rawSchema = configResult.data.schema ?? {};
+          serverDefaults = configResult.data.defaults ?? {};
+          serverManaged = configResult.data.managed ?? {};
+          resolvedLastRun = configResult.data.lastRunFrom ?? null;
+          setEntryName(configResult.data.provenance?.entry ?? entry?.workflow ?? null);
+          warnings.push(...(configResult.data.warnings ?? []));
+        } else {
+          // Fallback for instances created by an older build.
+          const schemaResult = await API.getWorkflowSchema(instance.workflow_version.path);
+          if (!schemaResult.ok) return;
+          rawSchema = schemaResult.data;
+          console.warn('No instance configuration was found; using the current workflow schema.');
+        }
+      }
+
+      const schema: Record<string, any> = { ...(rawSchema ?? {}) };
       // Add profile selection to the a separate schema category
       if (profiles.length > 0) {
         if (!schema['Launch settings']) {
@@ -339,10 +415,14 @@ export default function ParametersPage({
       // land after the user has started typing and replace their value.
       // Preserve anything already loaded (or typed) by overlaying it on the
       // defaults.
-      const defaults = createDefaultValue(schema, schema) ?? {};
-      defaultsRef.current = defaults;
+      const schemaDefaults = createDefaultValue(schema, schema) ?? {};
+      defaultsRef.current = schemaDefaults;
       defaultChangePendingRef.current = true;
-      setParams((prev) => ({ ...defaults, ...prev }));
+      setInstanceDefaults(serverDefaults);
+      setInstanceManaged(serverManaged);
+      setLastRunSource(resolvedLastRun);
+      setResolvedWarnings(Array.from(new Set(warnings)));
+      setParams((prev) => ({ ...schemaDefaults, ...prev }));
       setSchema(schema);
     };
     const get_params = async () => {
@@ -436,7 +516,7 @@ export default function ParametersPage({
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center">
         <Typography variant="h6">
-          [{instance.name}] {instance.workflow_version.name}
+          [{instance.name}] {entryName ?? instance.workflow_version.name}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           {permitOverride ? (
@@ -514,6 +594,31 @@ export default function ParametersPage({
         </Box>
       </Box>
 
+      {lastRunSource && (
+        <Alert
+          severity="info"
+          sx={{ mt: 1 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => setResetDialogOpen(true)}>
+              {t('parameters.reset-defaults')}
+            </Button>
+          }
+        >
+          {t('parameters.last-run-banner', { instance: lastRunSource })}
+        </Alert>
+      )}
+
+      {resolvedWarnings.length > 0 && (
+        <Alert
+          severity="warning"
+          sx={{ mt: 1, mb: 1 }}
+          title={resolvedWarnings.join('\n')}
+          onClose={() => setResolvedWarnings([])}
+        >
+          {t('parameters.config-warning')}
+        </Alert>
+      )}
+
       {resourceWarning && (
         <Alert severity="warning" sx={{ mt: 1, mb: 1 }}>
           This workflow recommends at least
@@ -537,6 +642,14 @@ export default function ParametersPage({
         </Tabs>
         {tabSelected === 2 && (
           <Box sx={{ display: 'flex', gap: 1, pr: 2 }}>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => setResetDialogOpen(true)}
+              disabled={isAtDefaults || isEmpty(schema)}
+            >
+              {t('parameters.defaults')}
+            </Button>
             <Button variant="outlined" size="small" onClick={onLoadParams}>
               {t('parameters.load-params')}
             </Button>
@@ -596,6 +709,19 @@ export default function ParametersPage({
           </Paper>
         </Stack>
       </TabPanel>
+
+      <Dialog open={resetDialogOpen} onClose={() => setResetDialogOpen(false)}>
+        <DialogTitle>{t('parameters.defaults-title')}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t('parameters.defaults-confirm')}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setResetDialogOpen(false)}>{t('common.cancel')}</Button>
+          <Button variant="contained" onClick={onResetDefaults}>
+            {t('parameters.defaults')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

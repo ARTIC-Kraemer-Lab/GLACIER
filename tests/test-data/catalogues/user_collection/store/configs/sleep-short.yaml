@@ -1,0 +1,6 @@
+title: Sleep (quick)
+defaults:
+  sleep_time: 1
+properties:
+  sleep_time:
+    description: Seconds to sleep (quick catalogue default 1).

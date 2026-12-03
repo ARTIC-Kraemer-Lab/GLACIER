@@ -128,7 +128,12 @@ app.post('/api/create-workflow-instance', async (req, res) =>
 app.post('/api/prepare-workflow-instance', async (req, res) =>
   post_response(
     res,
-    call(collection.prepareWorkflowInstance.bind(collection), req.body.workflow_id, req.body.version)
+    call(
+      collection.prepareWorkflowInstance.bind(collection),
+      req.body.workflow_id,
+      req.body.version,
+      req.body.entry
+    )
   )
 );
 
@@ -164,6 +169,10 @@ app.post('/api/get-workflow-instance-params', async (req, res) =>
 
 app.post('/api/get-workflow-instance-profile', async (req, res) =>
   post_response(res, call(collection.getWorkflowInstanceProfile.bind(collection), req.body.instance))
+);
+
+app.post('/api/get-workflow-instance-config', async (req, res) =>
+  post_response(res, call(collection.getWorkflowInstanceConfig.bind(collection), req.body.instance))
 );
 
 app.post('/api/cancel-workflow-instance', async (req, res) =>
