@@ -4,9 +4,12 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { registerIpcHandlers, call } from './ipc-handlers.js';
 import { Collection } from './collection.js';
+import { installConsoleCapture } from './app-log.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+installConsoleCapture();
 
 let win: BrowserWindow | null = null;
 let quitting = false;

@@ -14,6 +14,7 @@ The bar at the top of the Monitor page provides run-control buttons:
 | **Kill** | Sends SIGKILL (forceful termination). Use this if Cancel does not work. |
 | **Resume** | Re-launches with Nextflow's `-resume` flag, picking up from the last completed process. |
 | **Restart** | Cancels the run and returns to the Parameters page so you can edit settings before launching again. |
+| **Collect logs** | Writes a single text report containing environment details, Docker information, in-app messages, logs, the output trace and failed task output. Review it before sharing. |
 | **Open Results Folder** | Opens the instance directory in your file manager. |
 
 ## Progress tab

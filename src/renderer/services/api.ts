@@ -129,6 +129,8 @@ const electronAPI = isElectron
       importShard: (filePath) => window.electronAPI.importShard(filePath),
       queryShardStatus: (shardId) => window.electronAPI.queryShardStatus(shardId),
       getInstanceDiskUsage: (instance) => window.electronAPI.getInstanceDiskUsage(instance),
+      collectDebugInfo: (instance, destinationPath, appLogs) =>
+        window.electronAPI.collectDebugInfo(instance, destinationPath, appLogs),
       deleteOrphanedInstances: () => window.electronAPI.deleteOrphanedInstances(),
       hideWorkflowInstance: (instance) => window.electronAPI.hideWorkflowInstance(instance),
       unhideWorkflowInstance: (instance) => window.electronAPI.unhideWorkflowInstance(instance),
@@ -339,6 +341,8 @@ const httpAPI = {
   queryShardStatus: async (shardId) => httpDispatch('/api/query-shard-status', 'POST', { shardId }),
   getInstanceDiskUsage: async (instance) =>
     httpDispatch('/api/get-instance-disk-usage', 'POST', { instance }),
+  collectDebugInfo: async (instance, destinationPath, appLogs) =>
+    httpDispatch('/api/collect-debug-info', 'POST', { instance, destinationPath, appLogs }),
   deleteOrphanedInstances: async () => httpDispatch('/api/delete-orphaned-instances', 'POST', {}),
   hideWorkflowInstance: async (instance) =>
     httpDispatch('/api/hide-workflow-instance', 'POST', { instance }),

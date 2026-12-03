@@ -7,7 +7,9 @@ const api = vi.hoisted(() => ({
   cancelWorkflowInstance: vi.fn(),
   killWorkflowInstance: vi.fn(),
   runWorkflow: vi.fn(),
-  openResultsFolder: vi.fn()
+  openResultsFolder: vi.fn(),
+  showSaveDialog: vi.fn(),
+  collectDebugInfo: vi.fn()
 }));
 
 vi.mock('../../../src/renderer/services/api.js', () => ({ API: api }));
@@ -73,6 +75,11 @@ beforeEach(() => {
   api.cancelWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: true } });
   api.killWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: true } });
   api.runWorkflow.mockResolvedValue({ ok: true, data: {} });
+  api.showSaveDialog.mockResolvedValue({ ok: true, data: '/tmp/debug.txt' });
+  api.collectDebugInfo.mockResolvedValue({
+    ok: true,
+    data: { path: '/tmp/debug.txt', bytes: 10 }
+  });
 });
 
 afterEach(() => {
@@ -173,5 +180,24 @@ describe('HeaderMenu — cancel / force cancel', () => {
 
     await waitFor(() => expect(onRestart).toHaveBeenCalledWith('instance-1'));
     expect(api.cancelWorkflowInstance).not.toHaveBeenCalled();
+  });
+
+  it('collects logs for the instance from the actions menu', async () => {
+    const { logMessage } = renderMenu();
+
+    await openMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'diagnostics.action' }));
+    });
+
+    expect(await screen.findByText('diagnostics.privacy-warning')).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'diagnostics.save' }));
+    });
+
+    await waitFor(() =>
+      expect(api.collectDebugInfo).toHaveBeenCalledWith(runningInstance, '/tmp/debug.txt', [])
+    );
+    expect(logMessage).toHaveBeenCalledWith('diagnostics.saved', 'success');
   });
 });

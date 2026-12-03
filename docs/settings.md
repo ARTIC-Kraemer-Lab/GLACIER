@@ -2,7 +2,7 @@
 
 # Settings
 
-Open the **Settings** page from the left sidebar (the gear icon). It has six tabs:
+Open the **Settings** page from the left sidebar (the gear icon). It has eight tabs:
 
 ## General
 
@@ -51,6 +51,14 @@ Action buttons on this tab allow you to:
 - **Download Docker Desktop** (macOS/Linux) — opens the Docker website.
 - **Install WSL2** (Windows) — enables the WSL Windows feature and installs the latest WSL release.
 - **Install Distro** (Windows) — imports the bundled Ubuntu 24.04 image and its required dependencies.
+
+## Troubleshooting
+
+The **Collect logs** button writes a single text report for a bug report. The report includes system and Docker information, GLACIER settings, the launch parameters and config, Nextflow logs, the output trace, failed work-directory task output, and the current session's in-app and backend logs.
+
+When opened from Settings, the report automatically includes the most recently active workflow instance. You can also collect a report for a specific run from **Monitor → Actions → Collect logs** or from the instance list.
+
+> The report contains local file paths, parameter values and possibly sample identifiers. Review it before sharing it with anyone.
 
 ## Advanced options
 

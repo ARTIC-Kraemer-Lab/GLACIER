@@ -31,6 +31,8 @@ import SettingsPage from './Settings/Settings';
 import UpdateBanner from '../components/UpdateBanner';
 import { SettingsKey } from '../../types/settings.js';
 import { API } from '../services/api.js';
+import { recordAppLog } from '../services/appLog.js';
+import { recordStatusTransitions } from '../services/statusTransitions.js';
 
 type navbar_page = 'library' | 'instances' | 'settings';
 type severityLevels = 'info' | 'success' | 'warning' | 'error';
@@ -94,6 +96,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
   const [wslMismatchDismissed, setWslMismatchDismissed] = useState(false);
 
   const instancesRequestRef = useRef(0);
+  const observedStatusesRef = useRef<Map<string, string>>(new Map());
 
   const refreshInstancesList = useCallback(async () => {
     const requestId = ++instancesRequestRef.current;
@@ -102,15 +105,44 @@ export default function MainPage({ darkMode, setDarkMode }) {
       // Ignore stale responses so an older list cannot overwrite a newer one
       // (e.g. reverting a just-launched instance to 'created').
       if (!result.ok || requestId !== instancesRequestRef.current) return;
+
+      observedStatusesRef.current = recordStatusTransitions(
+        observedStatusesRef.current,
+        result.data
+      );
+
       setInstancesList(
         result.data.map((instance) => ({
           instance: instance,
           name: instance.name
         }))
       );
-    } catch {
-      // Transient transport failure: keep the last known list.
+    } catch (err: any) {
+      recordAppLog(`Could not refresh instances: ${err?.message ?? String(err)}`, 'warn');
     }
+  }, []);
+
+  useEffect(() => {
+    const handleError = (event: ErrorEvent) => {
+      recordAppLog(
+        `Renderer error: ${event.message || 'Unknown error'}${
+          event.filename ? ` (${event.filename}:${event.lineno})` : ''
+        }`,
+        'error'
+      );
+    };
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const message =
+        reason instanceof Error ? reason.message : String(reason ?? 'Unknown rejection');
+      recordAppLog(`Unhandled rejection: ${message}`, 'error');
+    };
+    window.addEventListener('error', handleError);
+    window.addEventListener('unhandledrejection', handleRejection);
+    return () => {
+      window.removeEventListener('error', handleError);
+      window.removeEventListener('unhandledrejection', handleRejection);
+    };
   }, []);
 
   useEffect(() => {
@@ -160,6 +192,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
       const r = await API.init();
       if (!r.ok) {
         console.error('Init failed:', r.error.message);
+        recordAppLog(`Initialisation failed: ${r.error.message}`, 'error');
       }
       const parseResults = await API.getCatalogueParseResults();
       if (parseResults.ok) {
@@ -177,6 +210,12 @@ export default function MainPage({ darkMode, setDarkMode }) {
           const fileSet = d.fileCpu !== undefined || d.fileMem !== undefined;
           if (storedActive && fileSet && (d.storedCpu !== d.fileCpu || d.storedMem !== d.fileMem)) {
             setWslMismatch(d);
+            recordAppLog(
+              `WSL resource mismatch: GLACIER settings cpu=${d.storedCpu}, memory=${d.storedMem}GB; .wslconfig cpu=${
+                d.fileCpu ?? 'unset'
+              }, memory=${d.fileMem ?? 'unset'}GB`,
+              'warn'
+            );
           }
         }
       });
@@ -204,8 +243,19 @@ export default function MainPage({ darkMode, setDarkMode }) {
               : ''
         );
         setShowPathDialog(true);
+        recordAppLog(
+          `Configuration or documents directory missing (config=${
+            missing.config ? 'missing' : 'ok'
+          }, documents=${missing.documents ? 'missing' : 'ok'}); setup dialog shown`,
+          'warn'
+        );
       }
 
+      recordAppLog(
+        `App initialised (config=${pathResult.ok ? pathResult.data : 'unknown'}, documents=${
+          dPathResult.ok ? dPathResult.data : 'unknown'
+        })`
+      );
       refreshInstancesList();
     })();
   }, []);
@@ -342,12 +392,25 @@ export default function MainPage({ darkMode, setDarkMode }) {
   };
 
   const handleConfirmPaths = async () => {
-    await API.setConfigPath(pendingConfigPath);
-    await API.setDocumentsPath(pendingDocumentsPath);
+    const configResult = await API.setConfigPath(pendingConfigPath);
+    if (!configResult.ok) {
+      recordAppLog(`Failed to set config path: ${configResult.error.message}`, 'error');
+    }
+    const documentsResult = await API.setDocumentsPath(pendingDocumentsPath);
+    if (!documentsResult.ok) {
+      recordAppLog(`Failed to set documents path: ${documentsResult.error.message}`, 'error');
+    }
     setCollectionsPath(pendingConfigPath);
     setDocumentsPath(pendingDocumentsPath);
     setShowPathDialog(false);
-    await API.init();
+    const initResult = await API.init();
+    if (!initResult.ok) {
+      recordAppLog(`Initialisation after path change failed: ${initResult.error.message}`, 'error');
+    } else {
+      recordAppLog(
+        `Paths changed and app re-initialised (config=${pendingConfigPath}, documents=${pendingDocumentsPath})`
+      );
+    }
     const parseResults = await API.getCatalogueParseResults();
     if (parseResults.ok) {
       const failures = parseResults.data.filter((res) => !res.success);
@@ -414,6 +477,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
   };
 
   const logMessage = (text, level: severityLevels = 'info') => {
+    recordAppLog(text, level);
     setLog((prevLog) => [...prevLog, text]);
     setMessage(text);
     setSeverity(level);

@@ -10,6 +10,7 @@ import {
   LinearProgress
 } from '@mui/material';
 import { API } from '../../services/api.js';
+import { recordAppLog } from '../../services/appLog.js';
 import { EnvironmentKey } from '../../../types/environment.js';
 import { SettingsKey } from '../../../types/settings.js';
 import { useTranslation } from 'react-i18next';
@@ -70,7 +71,7 @@ export default function EnvironmentPage() {
       const result = await API.performEnvironmentAction(EnvironmentKey.Nextflow, id);
       if (!result.ok) {
         const message = result.error?.message || 'Unknown error';
-        console.error(message);
+        recordAppLog(`Environment action "${label}" failed: ${message}`, 'error');
         setActionMessage({ actionId: id, severity: 'error', text: `${label} failed: ${message}` });
       } else if (id === 'detect.docker') {
         const path = result.data?.path;
@@ -82,6 +83,7 @@ export default function EnvironmentPage() {
             text: `Docker detected at ${path}`
           });
         } else {
+          recordAppLog('Could not detect a Docker installation', 'warn');
           setActionMessage({
             actionId: id,
             severity: 'error',
@@ -94,7 +96,7 @@ export default function EnvironmentPage() {
       getEnvironmentStatus(); // refresh status after action
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error(message);
+      recordAppLog(`Environment action "${label}" failed: ${message}`, 'error');
       setActionMessage({ actionId: id, severity: 'error', text: `${label} failed: ${message}` });
     } finally {
       performingActionRef.current = null;

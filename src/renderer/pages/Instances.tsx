@@ -38,6 +38,7 @@ import { WorkflowStatus } from '../../types/types';
 import { SettingsKey } from '../../types/settings';
 import MonitorPage from './Monitor/Monitor';
 import ParametersPage from './Parameters/Parameters';
+import CollectDebugDialog from '../components/CollectDebugDialog';
 function formatDiskSize(bytes: number): string {
   if (bytes === 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -110,12 +111,14 @@ const InstanceAccordion = React.memo(function InstanceAccordion({
   setInitialMonitorTab,
   handleWipeInstance,
   expanded,
-  onToggle
+  onToggle,
+  logMessage
 }) {
   const { t } = useTranslation();
   const [diskUsage, setDiskUsage] = useState<number | null>(null);
   const [diskLoading, setDiskLoading] = useState(false);
   const [hideDialogOpen, setHideDialogOpen] = useState(false);
+  const [debugDialogOpen, setDebugDialogOpen] = useState(false);
 
   const status = instance.status || WorkflowStatus.Unknown;
   const progress = instance.progress ?? 0;
@@ -296,6 +299,14 @@ const InstanceAccordion = React.memo(function InstanceAccordion({
               >
                 {t('instances.open_output_folder')}
               </Button>
+              <Button
+                id={`instance-collect-debug-${instanceName}`}
+                variant="outlined"
+                size="small"
+                onClick={() => setDebugDialogOpen(true)}
+              >
+                {t('diagnostics.action')}
+              </Button>
               <Box sx={{ flex: 1 }} />
               <Button
                 variant="contained"
@@ -334,6 +345,13 @@ const InstanceAccordion = React.memo(function InstanceAccordion({
           </Button>
         </DialogActions>
       </Dialog>
+
+      <CollectDebugDialog
+        open={debugDialogOpen}
+        onClose={() => setDebugDialogOpen(false)}
+        instance={instance}
+        logMessage={logMessage}
+      />
     </>
   );
 });
@@ -610,6 +628,7 @@ export default function InstancesPage({
                   handleWipeInstance={handleWipeInstance}
                   expanded={expandedAccordion === entry.name}
                   onToggle={setExpandedAccordion}
+                  logMessage={logMessage}
                 />
               ))}
             </Box>

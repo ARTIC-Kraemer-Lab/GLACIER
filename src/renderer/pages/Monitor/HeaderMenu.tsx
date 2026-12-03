@@ -14,6 +14,7 @@ import MenuItem from '@mui/material/MenuItem';
 import { API } from '../../services/api.js';
 import { WorkflowStatus } from '../../../types/types.js';
 import { useTranslation } from 'react-i18next';
+import CollectDebugDialog from '../../components/CollectDebugDialog.js';
 
 type ExecutionAction = 'cancel' | 'force-cancel' | 'resume' | 'restart';
 
@@ -44,12 +45,14 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
   // Held until the menu's exit transition completes, so focus moves cleanly
   // from the menu into the dialog.
   const [queuedAction, setQueuedAction] = React.useState<ExecutionAction | null>(null);
+  const [debugDialogOpen, setDebugDialogOpen] = React.useState(false);
 
   React.useEffect(() => {
     setStopFailed(false);
     setBusy(false);
     setPendingAction(null);
     setQueuedAction(null);
+    setDebugDialogOpen(false);
   }, [instance.id]);
 
   const handleExecutionActionsMenuClose = () => {
@@ -221,7 +224,24 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
         >
           {t('monitor.execution.restart')}
         </MenuItem>
+        <MenuItem
+          id="execution-collect-debug"
+          disabled={busy}
+          onClick={() => {
+            handleExecutionActionsMenuClose();
+            setDebugDialogOpen(true);
+          }}
+        >
+          {t('diagnostics.action')}
+        </MenuItem>
       </Menu>
+
+      <CollectDebugDialog
+        open={debugDialogOpen}
+        onClose={() => setDebugDialogOpen(false)}
+        instance={instance}
+        logMessage={logMessage}
+      />
 
       <Dialog
         data-testid="execution-confirm-dialog"
