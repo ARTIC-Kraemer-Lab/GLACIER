@@ -48,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
+  vi.unstubAllGlobals();
 });
 
 const makeMockRemoteInfo = (overrides = {}) => ({
@@ -188,6 +189,71 @@ describe('cloneRepo', () => {
 
     await expect(repo.cloneRepo('owner/test-repo', dir, null)).rejects.toThrow('Network error');
     expect(fs.existsSync(targetDir)).toBe(false);
+  });
+});
+
+describe('resolveRepoVersion', () => {
+  it('returns an explicit version unchanged without contacting the remote', async () => {
+    await expect(repo.resolveRepoVersion('owner/test-repo', 'v1.0')).resolves.toBe('v1.0');
+    expect(git.getRemoteInfo).not.toHaveBeenCalled();
+  });
+
+  it('uses the default branch when no version is supplied', async () => {
+    git.getRemoteInfo.mockResolvedValue(makeMockRemoteInfo({ HEAD: 'refs/heads/dev' }));
+
+    await expect(repo.resolveRepoVersion('owner/test-repo')).resolves.toBe('dev');
+  });
+
+  it('uses the newest semver tag for latest', async () => {
+    git.getRemoteInfo.mockResolvedValue(
+      makeMockRemoteInfo({ refs: { tags: { 'v1.0.0': 'a', 'v1.2.0': 'b' }, heads: {} } })
+    );
+
+    await expect(repo.resolveRepoVersion('owner/test-repo', 'latest')).resolves.toBe('v1.2.0');
+  });
+});
+
+describe('remoteFileExists', () => {
+  it('returns true when the file exists', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(repo.remoteFileExists('owner/test-repo', 'main', 'catalogue.json')).resolves.toBe(
+      true
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://raw.githubusercontent.com/owner/test-repo/main/catalogue.json',
+      { method: 'HEAD' }
+    );
+  });
+
+  it('returns false on a definitive 404', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ status: 404 }));
+
+    await expect(
+      repo.remoteFileExists('artic-network/bdbv-genepi-nf', 'main', 'catalogue.json')
+    ).resolves.toBe(false);
+  });
+
+  it('preserves slashes in branch names', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      repo.remoteFileExists('owner/test-repo', 'feature/catalogue', 'catalogue.json')
+    ).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://raw.githubusercontent.com/owner/test-repo/feature/catalogue/catalogue.json',
+      { method: 'HEAD' }
+    );
+  });
+
+  it('fails open when the preflight cannot be completed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+
+    await expect(repo.remoteFileExists('owner/test-repo', 'main', 'catalogue.json')).resolves.toBe(
+      true
+    );
   });
 });
 

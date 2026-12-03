@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('add-catalogue', repoUrl, version),
   removeCatalogue: (catalogue_name: string) =>
     ipcRenderer.invoke('remove-catalogue', catalogue_name),
+  removeInvalidCatalogue: (source: string) =>
+    ipcRenderer.invoke('remove-invalid-catalogue', source),
   removeCatalogueSection: (catalogue_name: string, section_name: string) =>
     ipcRenderer.invoke('remove-catalogue-section', catalogue_name, section_name),
   hideCatalogueWorkflow: (catalogue_name: string, section_name: string, workflow_name: string) =>

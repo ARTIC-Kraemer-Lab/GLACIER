@@ -62,16 +62,19 @@ export function sortTagsBySemver(tags: string[]): string[] {
   });
 }
 
-export async function cloneRepo(
+/**
+ * Resolve the branch or tag that cloneRepo would check out for a repository.
+ * Shared by the clone and by catalogue preflight validation so both agree.
+ */
+export async function resolveRepoVersion(
   repoUrl: string,
-  workflowDir: string,
-  ver: string | null = null,
-  dirSuffix?: string,
-  targetDir?: string
-): Promise<ICloneRepo> {
-  const { owner, repo, url } = parseRepoUrl(repoUrl);
+  ver: string | null = null
+): Promise<string> {
+  const { url } = parseRepoUrl(repoUrl);
+  return resolveVersionForUrl(url, ver);
+}
 
-  // Determine the version to clone
+async function resolveVersionForUrl(url: string, ver: string | null = null): Promise<string> {
   let version = ver || (await getDefaultBranch(url));
   if (version === null || version === '' || version === 'latest') {
     const tags = (await getRepoTags(url)) || [];
@@ -82,6 +85,44 @@ export async function cloneRepo(
       version = sorted[sorted.length - 1];
     }
   }
+  return version;
+}
+
+/**
+ * Check whether a file exists at a branch, tag or commit on GitHub without
+ * cloning the repository. Returns false only for a definitive 404: transient
+ * network failures return true so the caller can fall back to cloning and
+ * validating the checkout locally.
+ */
+export async function remoteFileExists(
+  repoUrl: string,
+  ref: string,
+  filePath: string
+): Promise<boolean> {
+  const { owner, repo } = parseRepoUrl(repoUrl);
+  const encodedRef = ref.split('/').map(encodeURIComponent).join('/');
+  const encodedFile = filePath.split('/').map(encodeURIComponent).join('/');
+  const url = `https://raw.githubusercontent.com/${owner}/${repo}/${encodedRef}/${encodedFile}`;
+  try {
+    const response = await fetch(url, { method: 'HEAD' });
+    return response.status !== 404;
+  } catch {
+    // The preflight is best-effort; the post-clone validation is authoritative.
+    return true;
+  }
+}
+
+export async function cloneRepo(
+  repoUrl: string,
+  workflowDir: string,
+  ver: string | null = null,
+  dirSuffix?: string,
+  targetDir?: string
+): Promise<ICloneRepo> {
+  const { owner, repo, url } = parseRepoUrl(repoUrl);
+
+  // Determine the version to clone
+  const version = await resolveVersionForUrl(url, ver);
 
   // Determine and create the target directory
   const suffix = dirSuffix || version;

@@ -282,6 +282,10 @@ app.post('/api/remove-catalogue', async (req, res) =>
   post_response(res, call(collection.removeCatalogue.bind(collection), req.body.catalogue_name))
 );
 
+app.post('/api/remove-invalid-catalogue', async (req, res) =>
+  post_response(res, call(collection.removeInvalidCatalogue.bind(collection), req.body.source))
+);
+
 app.post('/api/remove-catalogue-section', async (req, res) =>
   post_response(
     res,

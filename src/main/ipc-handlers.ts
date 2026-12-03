@@ -32,6 +32,7 @@ export function registerIpcHandlers(resourceRoot?: string) {
     'refresh-catalogues': collection.refreshCatalogues.bind(collection),
     'add-catalogue': collection.addCatalogue.bind(collection),
     'remove-catalogue': collection.removeCatalogue.bind(collection),
+    'remove-invalid-catalogue': collection.removeInvalidCatalogue.bind(collection),
     'remove-catalogue-section': collection.removeCatalogueSection.bind(collection),
     'hide-catalogue-workflow': collection.hideCatalogueWorkflow.bind(collection),
     'hide-catalogue-section': collection.hideCatalogueSection.bind(collection),

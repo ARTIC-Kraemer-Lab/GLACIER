@@ -51,6 +51,7 @@ const electronAPI = isElectron
       syncRepo: (repo) => window.electronAPI.syncRepo(repo),
       addCatalogue: (repoUrl, ver) => window.electronAPI.addCatalogue(repoUrl, ver),
       removeCatalogue: (catalogue_name) => window.electronAPI.removeCatalogue(catalogue_name),
+      removeInvalidCatalogue: (source) => window.electronAPI.removeInvalidCatalogue(source),
       removeCatalogueSection: (catalogue_name, section_name) =>
         window.electronAPI.removeCatalogueSection(catalogue_name, section_name),
       hideCatalogueWorkflow: (catalogue_name, section_name, workflow_name) =>
@@ -220,6 +221,8 @@ const httpAPI = {
     httpDispatch('/api/add-catalogue', 'POST', { repoUrl, ver }),
   removeCatalogue: async (catalogue_name) =>
     httpDispatch('/api/remove-catalogue', 'POST', { catalogue_name }),
+  removeInvalidCatalogue: async (source) =>
+    httpDispatch('/api/remove-invalid-catalogue', 'POST', { source }),
   removeCatalogueSection: async (catalogue_name, section_name) =>
     httpDispatch('/api/remove-catalogue-section', 'POST', { catalogue_name, section_name }),
   hideCatalogueWorkflow: async (catalogue_name, section_name, workflow_name) =>
