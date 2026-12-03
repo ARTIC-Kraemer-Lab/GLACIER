@@ -2739,6 +2739,72 @@ describe('Collection', () => {
       );
       expect(fs.existsSync(catDir)).toBe(false);
     });
+
+    it('accepts a catalogue whose workflow config file exists', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(true);
+      vi.mocked(repo.cloneRepo).mockImplementation(async () => {
+        fs.mkdirSync(path.join(catDir, 'configs'), { recursive: true });
+        fs.writeFileSync(path.join(catDir, 'configs', 'wf.yaml'), 'defaults:\n  max_cpus: 4\n');
+        fs.writeFileSync(
+          path.join(catDir, 'catalogue.json'),
+          JSON.stringify({
+            name: 'Configured Cat',
+            sections: [
+              {
+                name: 'Section',
+                workflows: [{ name: 'wf', repo: 'owner/wf', config: 'configs/wf.yaml' }]
+              }
+            ]
+          }),
+          'utf8'
+        );
+        return {
+          owner: 'owner',
+          repo: 'cat-repo',
+          version: 'main',
+          url: 'https://github.com/owner/cat-repo',
+          path: catDir
+        };
+      });
+
+      await collection.addCatalogue('owner/cat-repo', 'main');
+      expect(collection.catalogues[0].sections[0].workflows[0].config).toBe('configs/wf.yaml');
+      expect(collection.catalogues[0].sections[0].workflows[0].config_error).toBeUndefined();
+    });
+
+    it('removes the clone when a workflow config file is missing', async () => {
+      const catDir = path.join(tmpDir, 'catalogues', 'owner', 'cat-repo');
+      vi.mocked(repo.resolveRepoVersion).mockResolvedValue('main');
+      vi.mocked(repo.remoteFileExists).mockResolvedValue(true);
+      vi.mocked(repo.cloneRepo).mockImplementation(async () => {
+        fs.mkdirSync(catDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(catDir, 'catalogue.json'),
+          JSON.stringify({
+            name: 'Broken Cat',
+            sections: [
+              {
+                name: 'Section',
+                workflows: [{ name: 'wf', repo: 'owner/wf', config: 'configs/missing.yaml' }]
+              }
+            ]
+          }),
+          'utf8'
+        );
+        return {
+          owner: 'owner',
+          repo: 'cat-repo',
+          version: 'main',
+          url: 'https://github.com/owner/cat-repo',
+          path: catDir
+        };
+      });
+
+      await expect(collection.addCatalogue('owner/cat-repo', 'main')).rejects.toThrow(/config/);
+      expect(fs.existsSync(catDir)).toBe(false);
+    });
   });
 
   describe('removeCatalogue', () => {

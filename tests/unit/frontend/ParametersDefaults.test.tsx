@@ -119,12 +119,14 @@ describe('Parameters defaults button', () => {
       defaults: { max_cpus: 2 },
       managed: { outdir: '/output' },
       initialSchema: { properties: { max_cpus: { type: 'integer' } } },
-      lastRunFrom: 'happy-fox'
+      lastRunFrom: 'happy-fox',
+      entry: { workflow: 'Sleep quick' }
     });
 
     // A draft never asks the backend for a schema snapshot.
     expect(api.getWorkflowInstanceConfig).not.toHaveBeenCalled();
     expect(await screen.findByText(/parameters.last-run-banner/)).toBeInTheDocument();
+    expect(screen.getByText(/Sleep quick/)).toBeInTheDocument();
 
     const button = await screen.findByRole('button', { name: 'parameters.defaults' });
     await waitFor(() => expect(button).toBeEnabled());

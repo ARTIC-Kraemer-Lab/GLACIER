@@ -353,6 +353,7 @@ test('parameters are reachable from the tab panel', async ({ page }) => {
   await expect(page.getByLabel('Sleep Time')).toBeVisible({ timeout: TIMEOUT_10s });
   await expect(page.getByRole('button', { name: 'Load', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Defaults', exact: true })).toBeVisible();
 
   // Launching with invalid parameters redirects back to the Parameters tab
   await page.getByLabel('Sleep Time').fill('-1'); // below schema minimum
@@ -362,6 +363,83 @@ test('parameters are reachable from the tab panel', async ({ page }) => {
   await page.getByRole('button', { name: 'Launch Workflow' }).click();
   await expect(page.locator('#parameters-params-tab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('Sleep Time')).toHaveValue('-1');
+});
+
+test('catalogue configs give each entry its own defaults', async ({ page }) => {
+  await setupLocalCollections(page);
+
+  await page.click('#sidebar-library-button');
+  await page.click('#card-sleep');
+  await page.click('#parameters-params-tab');
+  await expect(page.getByLabel('Sleep Time')).toHaveValue('3', { timeout: TIMEOUT_10s });
+
+  // The same workflow from a different catalogue entry has its own config.
+  await page.click('#sidebar-library-button');
+  await page.click('#card-sleep-short');
+  await page.click('#parameters-params-tab');
+  await expect(page.getByLabel('Sleep Time')).toHaveValue('1', { timeout: TIMEOUT_10s });
+});
+
+test('Defaults resets to catalogue defaults', async ({ page }) => {
+  await setupLocalCollections(page);
+
+  await page.click('#sidebar-library-button');
+  await page.click('#card-sleep-short');
+  await page.click('#parameters-params-tab');
+
+  const sleepTime = page.getByLabel('Sleep Time');
+  await expect(sleepTime).toHaveValue('1', { timeout: TIMEOUT_10s });
+
+  await sleepTime.fill('5');
+  await sleepTime.blur();
+
+  const defaultsButton = page.getByRole('button', { name: 'Defaults', exact: true });
+  await expect(defaultsButton).toBeEnabled();
+  await defaultsButton.click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Defaults', exact: true }).click();
+
+  await expect(sleepTime).toHaveValue('1');
+  await expect(defaultsButton).toBeDisabled();
+});
+
+test('last run parameters are remembered but test launches are not', async ({ page }) => {
+  test.setTimeout(TIMEOUT_WORKFLOW_TEST);
+  await setupLocalCollections(page);
+
+  // A normal run with a non-default value.
+  await page.click('#sidebar-library-button');
+  await page.click('#card-sleep-short');
+  await page.click('#parameters-params-tab');
+  await page.getByLabel('Sleep Time').fill('2');
+  await page.getByLabel('Sleep Time').blur();
+  await page.getByRole('button', { name: 'Launch Workflow' }).click();
+  await expect(page.getByText('Completed')).toBeVisible({ timeout: TIMEOUT_WORKFLOW });
+
+  // Reopening restores the changed value and reports its source.
+  await page.click('#sidebar-library-button');
+  await page.click('#card-sleep-short');
+  await page.click('#parameters-params-tab');
+  await expect(page.getByLabel('Sleep Time')).toHaveValue('2', { timeout: TIMEOUT_10s });
+  await expect(page.getByText(/restored from the last run/)).toBeVisible();
+
+  // A test launch uses its own data and must not replace the remembered value.
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.getByText('Completed')).toBeVisible({ timeout: TIMEOUT_WORKFLOW });
+
+  await page.click('#sidebar-library-button');
+  await page.click('#card-sleep-short');
+  await page.click('#parameters-params-tab');
+  await expect(page.getByLabel('Sleep Time')).toHaveValue('2', { timeout: TIMEOUT_10s });
+  await expect(page.getByText(/restored from the last run/)).toBeVisible();
+
+  // Resetting discards the remembered value.
+  await page.getByRole('button', { name: 'Defaults', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Defaults', exact: true }).click();
+  await expect(page.getByLabel('Sleep Time')).toHaveValue('1');
 });
 
 test('browsing a workflow leaves no empty instance behind', async ({ page }) => {

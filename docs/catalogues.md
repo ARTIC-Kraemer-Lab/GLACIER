@@ -133,7 +133,7 @@ categories:
 
 | Key | Effect |
 |-----|--------|
-| `title` | Renames the workflow in the Parameters page |
+| `title` | Sets the schema title (shown in schema metadata); the entry's `name` is used as the workflow label on the Parameters page |
 | `defaults` | Values applied when a new instance is started |
 | `hidden` | Parameters hidden from the form (still visible with **Show hidden params**) |
 | `properties` | Patches any property in the workflow schema (description, enum, ...) |

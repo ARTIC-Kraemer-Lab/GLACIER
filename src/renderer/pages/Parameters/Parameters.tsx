@@ -98,6 +98,7 @@ export default function ParametersPage({
   lastRunFrom,
   initialSchema,
   configWarnings,
+  entry,
   refreshInstancesList,
   showHiddenParams,
   logMessage,
@@ -117,6 +118,7 @@ export default function ParametersPage({
   const [instanceManaged, setInstanceManaged] = useState<Record<string, unknown>>(managed ?? {});
   const [lastRunSource, setLastRunSource] = useState<string | null>(lastRunFrom ?? null);
   const [resolvedWarnings, setResolvedWarnings] = useState<string[]>(configWarnings ?? []);
+  const [entryName, setEntryName] = useState<string | null>(entry?.workflow ?? null);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [allProfiles, setAllProfiles] = useState<string[]>([]);
   const [defaultProfile, setDefaultProfile] = useState<string>('standard');
@@ -379,6 +381,7 @@ export default function ParametersPage({
           serverDefaults = configResult.data.defaults ?? {};
           serverManaged = configResult.data.managed ?? {};
           resolvedLastRun = configResult.data.lastRunFrom ?? null;
+          setEntryName(configResult.data.provenance?.entry ?? entry?.workflow ?? null);
           warnings.push(...(configResult.data.warnings ?? []));
         } else {
           // Fallback for instances created by an older build.
@@ -513,7 +516,7 @@ export default function ParametersPage({
     <Box>
       <Box display="flex" justifyContent="space-between" alignItems="center">
         <Typography variant="h6">
-          [{instance.name}] {instance.workflow_version.name}
+          [{instance.name}] {entryName ?? instance.workflow_version.name}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           {permitOverride ? (

@@ -723,6 +723,7 @@ export default function InstancesPage({
           lastRunFrom={draftInstance.lastRunFrom}
           initialSchema={draftInstance.schema}
           configWarnings={draftInstance.warnings}
+          entry={draftInstance.entry}
           refreshInstancesList={refreshInstancesList}
           showHiddenParams={showHiddenParams}
           logMessage={logMessage}
