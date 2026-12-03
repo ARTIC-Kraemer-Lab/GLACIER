@@ -260,6 +260,68 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
     .toBe('cancelled');
 });
 
+test('log report captures a failed workflow', async ({ page }, testInfo) => {
+  // The web build is enough to exercise the HTTP transport; Electron uses the
+  // same collector over IPC and the action itself is covered by unit tests.
+  test.skip(
+    testInfo.project.name !== 'Web (chromium)',
+    'The failed-workflow log report is covered once against the HTTP API'
+  );
+  test.setTimeout(TIMEOUT_WORKFLOW_TEST);
+  const { docsPath } = await setupLocalCollections(page);
+
+  await page.click('#sidebar-library-button');
+  await page.click(`#card-${cssEscape('exit1')}`);
+  await page.getByRole('button', { name: 'Launch Workflow' }).click();
+
+  await expect(page.locator('#workflow-status-chip')).toHaveText('Failed', {
+    timeout: TIMEOUT_WORKFLOW
+  });
+
+  const listResponse = await page.request.post('/api/list-workflow-instances', { data: {} });
+  const listResult = await listResponse.json();
+  const instance = listResult.data.find(
+    (entry: any) => entry.workflow_version.parent_id === 'glacier/exit1'
+  );
+  expect(instance).toBeTruthy();
+
+  const destination = path.join(docsPath, 'failed-workflow-logs');
+  const appLogs = [
+    {
+      timestamp: '2026-12-03T20:00:00.000Z',
+      level: 'error',
+      message: 'Failed to open workflow: simulated E2E error'
+    }
+  ];
+  const reportResponse = await page.request.post('/api/collect-debug-info', {
+    data: { instance, destinationPath: destination, appLogs }
+  });
+  const reportResult = await reportResponse.json();
+  expect(reportResult.ok).toBe(true);
+  expect(reportResult.data.path).toBe(`${destination}.txt`);
+
+  const report = fs.readFileSync(reportResult.data.path, 'utf8');
+  expect(report).toContain('GLACIER log report');
+  expect(report).toContain('PRIVACY WARNING');
+  expect(report).toContain('Nextflow version:');
+  expect(report).toContain('Docker CLI:');
+  expect(report).toContain('NEXTFLOW AND APPLICATION LOGS');
+  expect(report).toContain('OUTPUT LOGS AND TRACE');
+  expect(report).toContain('FAILED WORK-DIRECTORY TASKS');
+  expect(report).toContain('APPLICATION EVENT LOG (THIS SESSION)');
+  expect(report).toContain('[error] Failed to open workflow: simulated E2E error');
+  expect(report).toContain('BACKEND LOG (THIS SESSION)');
+  expect(report).toContain('Spawning nextflow');
+  expect(report).toContain('exit code: 1');
+  expect(report).toContain('This process will exit with code 1');
+  expect(report).toContain('nextflow.log');
+  expect(report).toContain('END OF REPORT');
+
+  await page.click('#sidebar-settings-button');
+  await page.click('#settings-troubleshooting-panel');
+  await expect(page.locator('#settings-collect-debug')).toBeVisible();
+});
+
 test('parameters are reachable from the tab panel', async ({ page }) => {
   const local_collections_path = path.resolve(path.join(__dirname, '..', 'test-data'));
 

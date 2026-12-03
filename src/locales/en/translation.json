@@ -299,6 +299,17 @@
     },
     "open-results-folder": "Open Results Folder"
   },
+  "diagnostics": {
+    "title": "Collect logs",
+    "action": "Collect logs",
+    "privacy-warning": "This report contains local file paths, parameter values and possibly sample identifiers. Review it before sharing it with anyone.",
+    "instance-description": "Collect a log report for {{name}} ({{workflow}}), including its logs, output trace, failed work-directory tasks and recent in-app messages.",
+    "application-description": "Collect application and environment logs. The most recently active workflow instance is included automatically.",
+    "save": "Save report",
+    "collecting": "Collecting logs...",
+    "saved": "Logs saved to {{path}}",
+    "failed": "Could not create the log report: {{error}}"
+  },
   "settings": {
     "title": "Settings",
     "general": "General",
@@ -312,6 +323,7 @@
     "permit-add-repos": "Allow adding repositories",
     "language-select": "Language",
     "visual-options": "Visual",
+    "troubleshooting": "Troubleshooting",
     "advanced-options": "Advanced",
     "reopen-setup": "Re-run initial setup",
     "not-set": "(not set)",

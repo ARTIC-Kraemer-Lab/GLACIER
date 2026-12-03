@@ -295,6 +295,17 @@
     },
     "open-results-folder": "Ouvrir le dossier des résultats"
   },
+  "diagnostics": {
+    "title": "Collecter les journaux",
+    "action": "Collecter les journaux",
+    "privacy-warning": "Ce rapport contient des chemins de fichiers locaux, des valeurs de paramètres et éventuellement des identifiants d'échantillons. Vérifiez-le avant de le partager.",
+    "instance-description": "Collecter un rapport de journaux pour {{name}} ({{workflow}}), y compris ses journaux, la trace de sortie, les tâches échouées du répertoire de travail et les messages récents de l'application.",
+    "application-description": "Collecter les journaux de l'application et de l'environnement. L'instance de workflow la plus récemment active est incluse automatiquement.",
+    "save": "Enregistrer le rapport",
+    "collecting": "Collecte des journaux...",
+    "saved": "Journaux enregistrés dans {{path}}",
+    "failed": "Impossible de créer le rapport de journaux : {{error}}"
+  },
   "settings": {
     "title": "Paramètres",
     "general": "Général",
@@ -308,6 +319,7 @@
     "permit-add-repos": "Autoriser l'ajout de dépôts",
     "language-select": "Langue",
     "visual-options": "Visuelles",
+    "troubleshooting": "Dépannage",
     "advanced-options": "Avancées",
     "disable-projects": "Désactiver la gestion des projets",
     "permit-param-override": "Autoriser le remplacement des paramètres",

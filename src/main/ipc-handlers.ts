@@ -137,6 +137,13 @@ export function registerIpcHandlers(resourceRoot?: string) {
     return call(collection.getInstanceDiskUsage.bind(collection), instance);
   });
 
+  ipcMain.handle(
+    'collect-debug-info',
+    async (event, instance: any, destinationPath: string, appLogs?: any[]) => {
+      return call(collection.collectDebugInfo.bind(collection), instance, destinationPath, appLogs);
+    }
+  );
+
   ipcMain.handle('delete-orphaned-instances', async () => {
     return call(collection.deleteOrphanedInstances.bind(collection));
   });

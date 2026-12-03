@@ -48,6 +48,22 @@ The instance was created but never launched. Open the **Instances** page, click 
 2. **Monitor → Progress** tab — look for process nodes with red error icons.
 3. Click the **⋮** menu on a failed process and inspect `.command.err` and `.command.out` for task-level errors.
 
+### How do I collect logs to send to developers?
+
+Open the failed run and choose **Actions → Collect logs**, or use **Collect logs** on the instance in the **Instances** page. GLACIER writes a single `.txt` report containing:
+
+- the operating system, CPU and memory, GLACIER and Nextflow versions
+- Docker client/server information (and WSL details on Windows)
+- the launch parameters, profile and Nextflow config
+- `stdout.log`, `stderr.log`, `nextflow.log` and rotated logs
+- the in-app message log and backend console output for the current session
+- output logs and the Nextflow trace
+- the command, error and log files for every failed work-directory task
+
+You can also collect a general report from **Settings → Troubleshooting**; it automatically includes the most recently active instance.
+
+> The report contains local file paths, parameter values and possibly sample identifiers. Review it before sharing it with anyone.
+
 ### How do I update an installed workflow?
 
 On the workflow card in the Library, click the **⋮** menu and select **Check for updates**. If a newer commit is available on the default branch, GLACIER will pull the latest changes.

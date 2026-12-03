@@ -41,6 +41,8 @@ import {
 } from './paths.js';
 import { settings, StoreSchema } from './settings.js';
 import { importShard, queryShardStatus } from './shard.js';
+import { collectDebugReport, DebugReportAppLog, DebugReportInstance } from './diagnostics.js';
+import { getBackendLogs } from './app-log.js';
 
 // Should remove imports from specific runners
 import { getAvailableProfiles } from '../runners/nextflow/nextflow.js';
@@ -3416,6 +3418,89 @@ export class Collection {
       totalMem: totalMem,
       freeMem: freeMem
     };
+  }
+
+  /**
+   * Most recently active materialised instance. Used by the app-wide log
+   * report in Settings, mirroring the standalone collection script's default
+   * of picking the latest instance folder.
+   */
+  private mostRecentInstance(): WorkflowInstance | undefined {
+    const candidates = this.workflow_instances
+      .filter((inst) => !inst.draft && safeFs.existsSync(inst.path))
+      .map((inst) => {
+        let score = inst.getProgressLogMtime() ?? 0;
+        const stat = safeFs.statSync(inst.path);
+        if (stat.ok && stat.data.mtimeMs > score) score = stat.data.mtimeMs;
+        return { inst, score };
+      })
+      .sort((a, b) => b.score - a.score);
+    return candidates[0]?.inst;
+  }
+
+  /** Build the serialisable context consumed by the diagnostics collector. */
+  private debugReportInstance(instance: WorkflowInstance): DebugReportInstance {
+    const outputPath =
+      this.getOutputPathForInstance(instance) ??
+      (safeFs.existsSync(path.join(instance.path, 'results'))
+        ? path.join(instance.path, 'results')
+        : null);
+    return {
+      id: instance.id,
+      name: instance.name,
+      path: instance.path,
+      status: instance.status,
+      launch_time: instance.launch_time,
+      last_update: instance.last_update,
+      workflow_name: instance.workflow_version?.name,
+      workflow_id: instance.workflow_version?.parent_id,
+      workflow_version: instance.workflow_version?.version,
+      output_path: outputPath
+    };
+  }
+
+  /**
+   * Write a single human-readable log report to `destinationPath`.
+   *
+   * When no instance is supplied (Settings → Troubleshooting) the most recently
+   * active instance is included, so an app-wide export still contains the run
+   * that most likely needs diagnosing.
+   */
+  async collectDebugInfo(
+    instance?: IWorkflowInstance,
+    destinationPath?: string,
+    appLogs?: DebugReportAppLog[]
+  ): Promise<{ path: string; bytes: number }> {
+    if (!destinationPath || !destinationPath.trim()) {
+      throw new Error('A destination path is required for the log report.');
+    }
+
+    let target: WorkflowInstance | undefined;
+    if (instance) {
+      target = this.workflow_instances.find((inst) => inst.id === instance.id);
+      if (!target) {
+        throw new Error(`Instance ${instance.id} not found in collection.`);
+      }
+    } else {
+      target = this.mostRecentInstance();
+    }
+
+    const report = await collectDebugReport({
+      instance: target ? this.debugReportInstance(target) : undefined,
+      configPath: this.root_path,
+      documentsPath: this.documents_root_path,
+      outputPath: getOutputPath(),
+      resourceRoot: this._resourceRoot,
+      instanceDatabasePath: path.join(this.root_path, instance_database_file),
+      appLogs,
+      backendLogs: getBackendLogs()
+    });
+
+    // Save dialogs on some platforms return a path without an extension even
+    // when a filter is set. Always produce a recognisable .txt file.
+    const outputPath = path.extname(destinationPath) ? destinationPath : `${destinationPath}.txt`;
+    await safeFs.writeFileAtomic(outputPath, report);
+    return { path: outputPath, bytes: Buffer.byteLength(report, 'utf8') };
   }
 
   async getInstalledWorkflowIds(): Promise<string[]> {

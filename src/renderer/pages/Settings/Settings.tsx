@@ -12,11 +12,14 @@ import {
   Paper,
   Tab,
   Tabs,
-  Button
+  Button,
+  Alert
 } from '@mui/material';
 import EnvironmentPage from './Environment.js';
 import LicensesPage from './Licenses.js';
+import CollectDebugDialog from '../../components/CollectDebugDialog.js';
 import { API } from '../../services/api.js';
+import { recordAppLog } from '../../services/appLog.js';
 import { SettingsKey } from '../../../types/settings.js';
 import { useTranslation } from 'react-i18next';
 
@@ -62,6 +65,8 @@ export default function SettingsPage({
   const [language, setLanguage] = React.useState(i18n.language?.split('-')[0] || 'en');
   const [tabValue, setTabValue] = React.useState(0);
   const [permitParamOverride, setPermitParamOverride] = React.useState(false);
+  const [debugDialogOpen, setDebugDialogOpen] = React.useState(false);
+  const [debugSavedPath, setDebugSavedPath] = React.useState<string | null>(null);
   const configRef = useRef(customNextflowConfig);
   const cpuRef = useRef(resourceLimitsCpu);
   const memRef = useRef(resourceLimitsMemory);
@@ -70,6 +75,13 @@ export default function SettingsPage({
     () => ({ input: { sx: { fontFamily: 'monospace', fontSize: '0.85rem' } } }),
     []
   );
+
+  const recordSettingFailure = (key: string, result: any) => {
+    recordAppLog(
+      `Failed to save setting ${key}: ${result?.error?.message ?? 'Unknown error'}`,
+      'error'
+    );
+  };
 
   const handleLanguageChange = (e) => {
     const newLang = e.target.value;
@@ -80,56 +92,56 @@ export default function SettingsPage({
   const handlePermitAddCatalogues = (value) => {
     setPermitAddCatalogues(value);
     API.settingsSet(SettingsKey.PermitAddCatalogues, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.PermitAddCatalogues, result);
     });
   };
 
   const handlePermitCatalogueModifications = (value) => {
     setPermitCatalogueModifications(value);
     API.settingsSet(SettingsKey.PermitCatalogueModifications, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.PermitCatalogueModifications, result);
     });
   };
 
   const handlePermitImportShards = (value) => {
     setPermitImportShards(value);
     API.settingsSet(SettingsKey.PermitImportShards, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.PermitImportShards, result);
     });
   };
 
   const handlePermitAddRepos = (value) => {
     setPermitAddRepos(value);
     API.settingsSet(SettingsKey.PermitAddRepos, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.PermitAddRepos, result);
     });
   };
 
   const handleDarkMode = (value) => {
     setDarkMode(value);
     API.settingsSet(SettingsKey.DarkMode, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.DarkMode, result);
     });
   };
 
   const handlePermitParamOverride = (value) => {
     setPermitParamOverride(value);
     API.settingsSet(SettingsKey.PermitParamOverride, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.PermitParamOverride, result);
     });
   };
 
   const handleAutoStoreDir = (value) => {
     setAutoStoreDir(value);
     API.settingsSet(SettingsKey.AutoStoreDir, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.AutoStoreDir, result);
     });
   };
 
   const handleAutoOutdir = (value) => {
     setAutoOutdir(value);
     API.settingsSet(SettingsKey.AutoOutdir, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.AutoOutdir, result);
     });
   };
 
@@ -137,7 +149,11 @@ export default function SettingsPage({
     const result = await API.pickDirectory();
     if (result.ok && result.data) {
       setOutputPath(result.data);
-      API.setOutputPath(result.data);
+      API.setOutputPath(result.data).then((saveResult) => {
+        if (!saveResult.ok) {
+          recordAppLog(`Failed to set output path: ${saveResult.error.message}`, 'error');
+        }
+      });
     }
   };
 
@@ -145,35 +161,39 @@ export default function SettingsPage({
     const result = await API.pickDirectory();
     if (result.ok && result.data) {
       setStoreDirPath(result.data);
-      API.setStoreDirPath(result.data);
+      API.setStoreDirPath(result.data).then((saveResult) => {
+        if (!saveResult.ok) {
+          recordAppLog(`Failed to set store directory: ${saveResult.error.message}`, 'error');
+        }
+      });
     }
   };
 
   const handleResourceLimitsCpu = (value) => {
     setResourceLimitsCpu(value);
     API.settingsSet(SettingsKey.ResourceLimitsCpu, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.ResourceLimitsCpu, result);
     });
   };
 
   const handleResourceLimitsMemory = (value) => {
     setResourceLimitsMemory(value);
     API.settingsSet(SettingsKey.ResourceLimitsMemory, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.ResourceLimitsMemory, result);
     });
   };
 
   const handleCustomNextflowConfig = (value) => {
     setCustomNextflowConfig(value);
     API.settingsSet(SettingsKey.CustomNextflowConfig, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.CustomNextflowConfig, result);
     });
   };
 
   const handleNextflowSyntaxParser = (value) => {
     setNextflowSyntaxParser(value);
     API.settingsSet(SettingsKey.NextflowSyntaxParser, value).then((result) => {
-      if (!result.ok) console.error(result.error.message);
+      if (!result.ok) recordSettingFailure(SettingsKey.NextflowSyntaxParser, result);
     });
   };
 
@@ -198,6 +218,9 @@ export default function SettingsPage({
   useEffect(() => {
     if (navigateToPage === 'environment') {
       setTabValue(4);
+      setNavigateToPage('');
+    } else if (navigateToPage === 'troubleshooting') {
+      setTabValue(5);
       setNavigateToPage('');
     }
   }, [navigateToPage]);
@@ -238,6 +261,7 @@ export default function SettingsPage({
         <Tab id="settings-visual-panel" label={t('settings.visual-options')} />
         <Tab id="settings-language-panel" label={t('settings.language-select')} />
         <Tab id="settings-environment-panel" label={t('settings.environment-options')} />
+        <Tab id="settings-troubleshooting-panel" label={t('settings.troubleshooting')} />
         <Tab id="settings-advanced-panel" label={t('settings.advanced-options')} />
         <Tab id="settings-licenses-panel" label={t('settings.licenses')} />
       </Tabs>
@@ -393,6 +417,30 @@ export default function SettingsPage({
 
       <TabPanel value={tabValue} index={5}>
         <Stack spacing={2}>
+          <Typography variant="h6">{t('diagnostics.title')}</Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('diagnostics.application-description')}
+          </Typography>
+          <Alert severity="info">{t('diagnostics.privacy-warning')}</Alert>
+          <Box>
+            <Button
+              id="settings-collect-debug"
+              variant="outlined"
+              onClick={() => setDebugDialogOpen(true)}
+            >
+              {t('diagnostics.action')}
+            </Button>
+          </Box>
+          {debugSavedPath && (
+            <Alert severity="success" onClose={() => setDebugSavedPath(null)}>
+              {t('diagnostics.saved', { path: debugSavedPath })}
+            </Alert>
+          )}
+        </Stack>
+      </TabPanel>
+
+      <TabPanel value={tabValue} index={6}>
+        <Stack spacing={2}>
           <Box>
             <Typography variant="body2" sx={{ mb: 1, color: 'text.secondary' }}>
               {t('settings.nextflow-syntax-parser-desc')}
@@ -483,9 +531,15 @@ export default function SettingsPage({
         </Stack>
       </TabPanel>
 
-      <TabPanel value={tabValue} index={6}>
+      <TabPanel value={tabValue} index={7}>
         <LicensesPage />
       </TabPanel>
+
+      <CollectDebugDialog
+        open={debugDialogOpen}
+        onClose={() => setDebugDialogOpen(false)}
+        onSaved={(path) => setDebugSavedPath(path)}
+      />
     </Paper>
   );
 }

@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     };
   },
   getInstanceDiskUsage: (instance: any) => ipcRenderer.invoke('get-instance-disk-usage', instance),
+  collectDebugInfo: (instance: any, destinationPath: string, appLogs?: any[]) =>
+    ipcRenderer.invoke('collect-debug-info', instance, destinationPath, appLogs),
   deleteOrphanedInstances: () => ipcRenderer.invoke('delete-orphaned-instances'),
   hideWorkflowInstance: (instance: any) => ipcRenderer.invoke('hide-workflow-instance', instance),
   unhideWorkflowInstance: (instance: any) =>

@@ -1,11 +1,14 @@
 import express from 'express';
 import { Collection } from '../dist/main/collection.js';
 import { checkForUpdates } from '../dist/main/updates.js';
+import { installConsoleCapture } from '../dist/main/app-log.js';
 
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { fileURLToPath } from 'url';
+
+installConsoleCapture();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const collection = Collection.getInstance();
@@ -193,6 +196,18 @@ app.post('/api/open-instance-folder', async (req, res) =>
 
 app.post('/api/get-instance-disk-usage', async (req, res) =>
   post_response(res, call(collection.getInstanceDiskUsage.bind(collection), req.body.instance))
+);
+
+app.post('/api/collect-debug-info', async (req, res) =>
+  post_response(
+    res,
+    call(
+      collection.collectDebugInfo.bind(collection),
+      req.body.instance,
+      req.body.destinationPath,
+      req.body.appLogs
+    )
+  )
 );
 
 app.post('/api/delete-orphaned-instances', async (req, res) =>
