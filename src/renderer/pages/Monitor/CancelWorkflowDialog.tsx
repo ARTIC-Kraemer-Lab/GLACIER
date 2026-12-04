@@ -148,9 +148,18 @@ export default function CancelWorkflowDialog({
   refreshRef.current = onRefresh;
   const instanceRef = React.useRef(instance);
   instanceRef.current = instance;
+  // Keep the active stop id across close/reopen so reopening the dialog shows
+  // the operation still running instead of offering a duplicate stop.
+  const activeStopRef = React.useRef<{ id: string; instanceId: string } | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
+    if (activeStopRef.current?.instanceId === instance.id) {
+      setLoading(false);
+      setStopId(activeStopRef.current.id);
+      return;
+    }
+    activeStopRef.current = null;
     let cancelled = false;
     setStatus(null);
     setStopId(null);
@@ -180,10 +189,12 @@ export default function CancelWorkflowDialog({
         }
         setStatus(result.data);
         if (result.data.phase === 'completed') {
+          if (activeStopRef.current?.id === result.data.id) activeStopRef.current = null;
           setStopId(null);
           logMessage(t('monitor.cancel.completed'), 'success');
           refreshRef.current();
         } else if (result.data.phase === 'failed') {
+          if (activeStopRef.current?.id === result.data.id) activeStopRef.current = null;
           setStopId(null);
           logMessage(result.data.message ?? t('monitor.cancel.unconfirmed'), 'error');
         }
@@ -208,6 +219,7 @@ export default function CancelWorkflowDialog({
       ...result.data,
       targets: result.data.targets.length > 0 ? result.data.targets : (previous?.targets ?? [])
     }));
+    activeStopRef.current = { id: result.data.id, instanceId: instanceRef.current.id };
     setStopId(result.data.id);
   };
 

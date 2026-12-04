@@ -216,6 +216,34 @@ describe('HeaderMenu — cancel dialog', () => {
     expect(logMessage).toHaveBeenCalledWith('monitor.cancel.closed-running', 'info');
   });
 
+  it('reopens onto an active stop without starting a duplicate', async () => {
+    api.queryWorkflowStopStatus.mockResolvedValue({
+      ok: true,
+      data: {
+        ...reviewStatus,
+        id: 'stop-1',
+        phase: 'stopping',
+        targets: [{ ...target, state: 'stopping' }]
+      }
+    });
+    renderMenu();
+
+    await clickMenuItem('monitor.execution.cancel');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.stop' }));
+    });
+    await waitFor(() => expect(screen.getByTestId('cancel-target-stopping')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await clickMenuItem('monitor.execution.cancel');
+
+    expect(await screen.findByTestId('cancel-target-stopping')).toBeInTheDocument();
+    expect(screen.getByText('monitor.cancel.stopping')).toBeInTheDocument();
+    expect(api.inspectWorkflowTargets).toHaveBeenCalledTimes(1);
+    expect(api.startWorkflowStop).toHaveBeenCalledTimes(1);
+  });
+
   it('offers force stop when the graceful operation is unconfirmed', async () => {
     api.queryWorkflowStopStatus.mockResolvedValue({
       ok: true,

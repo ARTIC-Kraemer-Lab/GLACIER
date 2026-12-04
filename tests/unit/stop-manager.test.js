@@ -32,7 +32,10 @@ const mock = vi.hoisted(() => {
               WorkingDir: '/tmp/stop-instance/work/ab/cdef',
               Env: []
             },
-            State: { Status: state.containerRunning ? 'running' : 'exited', Running: state.containerRunning }
+            State: {
+              Status: state.containerRunning ? 'running' : 'exited',
+              Running: state.containerRunning
+            }
           }
         ]);
       }
@@ -91,9 +94,9 @@ describe.skipIf(process.platform === 'win32')('StopManager (POSIX)', () => {
     ]);
 
     expect(targets.filter((target) => target.kind === 'container')).toHaveLength(1);
-    expect(targets.filter((target) => target.kind === 'process').map((target) => target.pid)).toEqual(
-      [100, 101]
-    );
+    expect(
+      targets.filter((target) => target.kind === 'process').map((target) => target.pid)
+    ).toEqual([100, 101]);
     // Target ids include the host/WSL namespace so a Windows PID and a WSL PID
     // with the same number cannot collide.
     expect(targets.map((target) => target.id)).toContain('process:host:100');

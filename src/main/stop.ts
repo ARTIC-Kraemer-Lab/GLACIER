@@ -654,7 +654,8 @@ export class StopManager {
 
       await stopDiscoveredTargets(instancePath, initial, mode);
 
-      const timeoutMs = mode === 'force' ? 15_000 : 15_000;
+      const knownTargetIds = new Set(status.targets.map((target) => target.id));
+      const timeoutMs = 15_000;
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 400));
@@ -670,6 +671,14 @@ export class StopManager {
           status.completedAt = new Date().toISOString();
           onComplete(true, status);
           return;
+        }
+        // A Nextflow task can start between the initial discovery and the
+        // signal reaching Nextflow. Stop anything newly discovered on the
+        // next verification pass instead of waiting for it to time out.
+        const newlyDiscovered = remaining.filter((target) => !knownTargetIds.has(target.id));
+        for (const target of remaining) knownTargetIds.add(target.id);
+        if (newlyDiscovered.length > 0) {
+          await stopDiscoveredTargets(instancePath, newlyDiscovered, mode);
         }
         status.phase = 'verifying';
       }
