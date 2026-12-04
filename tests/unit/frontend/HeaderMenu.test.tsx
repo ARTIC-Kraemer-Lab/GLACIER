@@ -100,7 +100,7 @@ beforeEach(() => {
       instanceId: 'instance-1',
       mode: 'graceful',
       phase: 'stopping',
-      targets: [target],
+      targets: [],
       startedAt: new Date().toISOString()
     }
   });
@@ -159,6 +159,9 @@ describe('HeaderMenu — cancel dialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.stop' }));
     });
 
+    // The review targets are retained while the backend starts discovery.
+    expect(screen.getByText('Nextflow process 123')).toBeInTheDocument();
+
     await waitFor(() =>
       expect(api.startWorkflowStop).toHaveBeenCalledWith(runningInstance, 'graceful')
     );
@@ -188,6 +191,29 @@ describe('HeaderMenu — cancel dialog', () => {
     expect(screen.getByText('monitor.cancel.stopping')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it('can be closed while a stop is in progress', async () => {
+    api.queryWorkflowStopStatus.mockResolvedValue({
+      ok: true,
+      data: {
+        ...reviewStatus,
+        id: 'stop-1',
+        phase: 'stopping',
+        targets: [{ ...target, state: 'stopping' }]
+      }
+    });
+    const { logMessage } = renderMenu();
+
+    await clickMenuItem('monitor.execution.cancel');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.stop' }));
+    });
+    await waitFor(() => expect(screen.getByTestId('cancel-target-stopping')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(logMessage).toHaveBeenCalledWith('monitor.cancel.closed-running', 'info');
   });
 
   it('offers force stop when the graceful operation is unconfirmed', async () => {
@@ -227,6 +253,24 @@ describe('HeaderMenu — cancel dialog', () => {
     await waitFor(() =>
       expect(api.startWorkflowStop).toHaveBeenLastCalledWith(runningInstance, 'force')
     );
+  });
+
+  it('hides resume while the run is running', async () => {
+    renderMenu();
+    await openMenu();
+    expect(
+      screen.queryByRole('menuitem', { name: 'monitor.execution.resume' })
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('HeaderMenu — resume', () => {
+  it('shows resume when the run is not running', async () => {
+    renderMenu({ ...runningInstance, status: 'completed' });
+    await openMenu();
+    expect(
+      await screen.findByRole('menuitem', { name: 'monitor.execution.resume' })
+    ).toBeInTheDocument();
   });
 });
 

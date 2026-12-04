@@ -270,6 +270,7 @@
       "completed": "Tous les processus et conteneurs liés se sont arrêtés.",
       "unconfirmed": "L'arrêt n'a pas pu être confirmé.",
       "force-hint": "Certaines cibles ne se sont pas arrêtées. L'arrêt forcé les termine et supprime leurs conteneurs.",
+      "closed-running": "L'arrêt continue en arrière-plan.",
       "stop": "Arrêter l'exécution",
       "force": "Arrêt forcé"
     },

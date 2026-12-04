@@ -177,13 +177,15 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
             {t('monitor.execution.cancel')}
           </MenuItem>
         )}
-        <MenuItem
-          id="execution-resume"
-          disabled={busy}
-          onClick={() => requestExecutionAction('resume')}
-        >
-          {t('monitor.execution.resume')}
-        </MenuItem>
+        {instance.status !== WorkflowStatus.Running && (
+          <MenuItem
+            id="execution-resume"
+            disabled={busy}
+            onClick={() => requestExecutionAction('resume')}
+          >
+            {t('monitor.execution.resume')}
+          </MenuItem>
+        )}
         <MenuItem
           id="execution-restart"
           disabled={busy}

@@ -10,8 +10,8 @@ The bar at the top of the Monitor page provides run-control buttons:
 
 | Button | Action |
 |--------|--------|
-| **Cancel** | Opens a cancellation dialog listing the linked Nextflow process and any task containers. Choose **Stop run** to stop them gracefully; the run is marked cancelled only after every target is verified stopped. If graceful shutdown cannot be confirmed, **Force stop** terminates the remaining processes and removes their containers. |
-| **Resume** | Re-launches with Nextflow's `-resume` flag, picking up from the last completed process. |
+| **Cancel** | Opens a cancellation dialog listing the linked Nextflow process and any task containers. Choose **Stop run** to stop them gracefully; the run is marked cancelled only after every target is verified stopped. If graceful shutdown cannot be confirmed, **Force stop** terminates the remaining processes and removes their containers. The dialog can be closed while a stop is in progress; the stop continues in the background. |
+| **Resume** | Re-launches with Nextflow's `-resume` flag, picking up from the last completed process. Only shown when the run is not currently running. |
 | **Restart** | Verifies that the run has stopped, then returns to the Parameters page so you can edit settings before launching again. |
 | **Collect logs** | Writes a single text report containing environment details, Docker information, in-app messages, logs, the output trace and failed task output. Review it before sharing. |
 | **Open Results Folder** | Opens the instance directory in your file manager. |

@@ -194,13 +194,19 @@ export default function CancelWorkflowDialog({
   const startStop = async (mode: 'graceful' | 'force') => {
     setError(null);
     setLoading(true);
-    const result = await API.startWorkflowStop(instance, mode);
+    const result = await API.startWorkflowStop(instanceRef.current, mode);
     setLoading(false);
     if (!result.ok) {
       setError(result.error?.message ?? 'Failed to start stop operation.');
       return;
     }
-    setStatus(result.data);
+    // The backend starts with an empty target list while it discovers fresh
+    // state; retain the review targets so the dialog does not collapse and
+    // repopulate during the transition.
+    setStatus((previous) => ({
+      ...result.data,
+      targets: result.data.targets.length > 0 ? result.data.targets : (previous?.targets ?? [])
+    }));
     setStopId(result.data.id);
   };
 
@@ -208,16 +214,17 @@ export default function CancelWorkflowDialog({
   const hasTargets = (status?.targets?.length ?? 0) > 0;
   const failed = status?.phase === 'failed';
 
+  const closeDialog = () => {
+    if (isBusy) {
+      logMessage(t('monitor.cancel.closed-running'), 'info');
+    }
+    onClose();
+  };
+
   return (
-    <Dialog
-      open={open}
-      onClose={isBusy ? undefined : onClose}
-      maxWidth="sm"
-      fullWidth
-      data-testid="cancel-dialog"
-    >
+    <Dialog open={open} onClose={closeDialog} maxWidth="sm" fullWidth data-testid="cancel-dialog">
       <DialogTitle>{t('monitor.cancel.title', { name: instance.name })}</DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers sx={{ minHeight: 220 }}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {status?.phase === 'reviewing'
             ? t('monitor.cancel.review')
@@ -258,7 +265,7 @@ export default function CancelWorkflowDialog({
         )}
       </DialogContent>
       <DialogActions>
-        <Button id="cancel-close-button" type="button" onClick={onClose} disabled={isBusy}>
+        <Button id="cancel-close-button" type="button" onClick={closeDialog}>
           {t('common.close')}
         </Button>
         {status?.phase === 'reviewing' && (

@@ -83,6 +83,46 @@ function containersForWorkdir(workdir: string): any[] {
   });
 }
 
+function processesForInstance(instancePath: string): string[] {
+  const output =
+    process.platform === 'win32'
+      ? execFileSync('wsl.exe', ['-d', 'glacier', '--', 'ps', '-eo', 'pid=,pgid=,stat=,args='], {
+          encoding: 'utf8'
+        })
+      : execFileSync('ps', ['-axo', 'pid=,pgid=,stat=,command='], { encoding: 'utf8' });
+
+  let resolved = instancePath;
+  if (process.platform !== 'win32') {
+    try {
+      resolved = fs.realpathSync(instancePath);
+    } catch {
+      /* no instance folder */
+    }
+  }
+  const bases =
+    process.platform === 'win32'
+      ? [toPosixPath(instancePath), path.resolve(instancePath)]
+      : [resolved, path.resolve(instancePath)];
+  const referencesBase = (command: string, base: string): boolean => {
+    const normalised = command.replace(/\\/g, '/');
+    const needle = base.replace(/\\/g, '/');
+    let index = normalised.indexOf(needle);
+    while (index !== -1) {
+      const next = normalised[index + needle.length];
+      if (next === undefined || next === '/' || next === ' ' || next === '"' || next === "'") {
+        return true;
+      }
+      index = normalised.indexOf(needle, index + 1);
+    }
+    return false;
+  };
+  return output.split('\n').filter((line) => {
+    const match = line.match(/^\s*\d+\s+\d+\s+(\S+)\s*(.*)$/);
+    if (!match || match[1].startsWith('Z')) return false;
+    return bases.some((base) => referencesBase(match[2], base));
+  });
+}
+
 /** Point GLACIER at the local test collections and a fresh documents folder. */
 async function setupLocalCollections(
   page: Page
@@ -265,7 +305,7 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
     'Cancellation behaviour is browser-independent'
   );
   test.setTimeout(TIMEOUT_CANCEL_TEST);
-  const { collectionsPath } = await setupLocalCollections(page);
+  const { collectionsPath, docsPath } = await setupLocalCollections(page);
 
   // Launch the sleep workflow with a long enough run to cancel it
   await page.click('#sidebar-library-button');
@@ -306,6 +346,11 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
   });
   await expect(page.getByText('Failed', { exact: true })).toHaveCount(0);
 
+  const instancePath = path.join(docsPath, 'instances', 'glacier', 'sleep@main', instanceName!);
+  await expect
+    .poll(() => processesForInstance(instancePath).length, { timeout: TIMEOUT_60s })
+    .toBe(0);
+
   // The Instances list reports the same status
   await page.click('#sidebar-instances-button');
   await expect(page.getByTestId(`instance-status-${instanceName}`)).toHaveText('Cancelled');
@@ -328,7 +373,11 @@ test('cancel verifies container cleanup', async ({ page }, testInfo) => {
     testInfo.project.name !== 'Web (chromium)',
     'The container backend is shared; one transport is sufficient'
   );
-  test.skip(!dockerAvailable(), 'Docker is not available on this runner');
+  const hasDocker = dockerAvailable();
+  test.skip(process.platform === 'darwin' && !hasDocker, 'Docker is not available on macOS CI');
+  if (process.platform !== 'darwin') {
+    expect(hasDocker, 'Docker must be available for the container tests').toBe(true);
+  }
   test.setTimeout(TIMEOUT_CANCEL_TEST);
   const { docsPath } = await setupLocalCollections(page);
 
@@ -369,6 +418,9 @@ test('cancel verifies container cleanup', async ({ page }, testInfo) => {
     timeout: TIMEOUT_60s
   });
   await expect.poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s }).toBe(0);
+  await expect
+    .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
+    .toBe(0);
 });
 
 test('wipe verifies container cleanup before deleting', async ({ page }, testInfo) => {
@@ -376,7 +428,11 @@ test('wipe verifies container cleanup before deleting', async ({ page }, testInf
     testInfo.project.name !== 'Web (chromium)',
     'The container backend is shared; one transport is sufficient'
   );
-  test.skip(!dockerAvailable(), 'Docker is not available on this runner');
+  const hasDocker = dockerAvailable();
+  test.skip(process.platform === 'darwin' && !hasDocker, 'Docker is not available on macOS CI');
+  if (process.platform !== 'darwin') {
+    expect(hasDocker, 'Docker must be available for the container tests').toBe(true);
+  }
   test.setTimeout(TIMEOUT_CANCEL_TEST);
   const { docsPath } = await setupLocalCollections(page);
 
@@ -406,6 +462,9 @@ test('wipe verifies container cleanup before deleting', async ({ page }, testInf
   await wipeDialog.getByRole('button', { name: 'Wipe from disk' }).click();
 
   await expect.poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s }).toBe(0);
+  await expect
+    .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
+    .toBe(0);
   await expect(page.getByTestId(`instance-status-${instanceName}`)).toHaveCount(0);
 });
 
