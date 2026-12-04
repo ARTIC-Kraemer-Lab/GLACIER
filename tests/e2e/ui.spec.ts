@@ -342,7 +342,7 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
   // The cancel dialog identifies linked processes before sending any signal.
   const cancelDialog = page.getByRole('dialog');
   await expect(cancelDialog).toBeVisible();
-  await expect(cancelDialog.getByText(/Nextflow process \d+/)).toBeVisible();
+  await expect(cancelDialog.getByText(/Nextflow process \d+/).first()).toBeVisible();
   await expect(cancelDialog.getByTestId('cancel-target-running').first()).toBeVisible();
   await page.click('#cancel-stop-button');
 

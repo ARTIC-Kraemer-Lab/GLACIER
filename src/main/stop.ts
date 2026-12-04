@@ -1,14 +1,36 @@
 import { execFile } from 'child_process';
-import { promisify } from 'util';
 import path from 'path';
 import fs from 'fs';
 import { ProcessDescriptor } from '../types/types.js';
 import { StopMode, StopStatus, StopTarget, StopTargetState } from '../types/stop.js';
 
-const execFileAsync = promisify(execFile);
 const is_windows = process.platform === 'win32';
 const WSL_DISTRO = 'glacier';
 const COMMAND_TIMEOUT_MS = 10_000;
+
+/**
+ * Run a command and resolve with stdout/stderr. This deliberately avoids
+ * promisify(execFile) so tests and callers get the same shape on every Node
+ * version.
+ */
+function execFileAsync(
+  file: string,
+  args: string[],
+  options: Record<string, any> = {}
+): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, options, (err, stdout, stderr) => {
+      if (err) {
+        reject(err);
+        return;
+      }
+      resolve({
+        stdout: typeof stdout === 'string' ? stdout : String(stdout ?? ''),
+        stderr: typeof stderr === 'string' ? stderr : String(stderr ?? '')
+      });
+    });
+  });
+}
 
 interface ContainerInfo {
   id: string;
@@ -64,6 +86,11 @@ export function isPathWithin(base: string, candidate: string): boolean {
 
 function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function isAlreadyGoneError(err: any): boolean {
+  const text = `${err?.stderr ?? ''} ${err?.message ?? ''}`;
+  return /no such process|could not be found|not found/i.test(text);
 }
 
 async function runDocker(args: string[], timeout = COMMAND_TIMEOUT_MS): Promise<string> {
@@ -330,19 +357,6 @@ export async function discoverStopTargets(
     targets.push(targetFromLocalProcess(proc));
   }
 
-  if (is_windows) {
-    console.log(
-      '[stop] targets',
-      targets.map((target) => ({
-        kind: target.kind,
-        pid: target.pid,
-        pgid: target.pgid,
-        location: target.location,
-        detail: target.detail
-      }))
-    );
-  }
-
   return targets;
 }
 
@@ -457,7 +471,6 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
   ];
 
   if (is_windows) {
-    console.log('[stop] windows signal plan', { mode, signal, wslPids, wslPgids, hostPids });
     const wslSignal = async (value: string) => {
       try {
         await execFileAsync(
@@ -475,7 +488,9 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
           { timeout: COMMAND_TIMEOUT_MS }
         );
       } catch (err: any) {
-        console.warn(`[stop] wsl kill -${signal} ${value} failed`, err?.stderr ?? err?.message);
+        if (!isAlreadyGoneError(err)) {
+          console.warn(`Failed to signal WSL process ${value}:`, err?.message ?? err);
+        }
       }
     };
     for (const pgid of wslPgids) await wslSignal(`-${pgid}`);
@@ -491,7 +506,9 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
             timeout: COMMAND_TIMEOUT_MS
           });
         } catch (err: any) {
-          console.warn(`[stop] taskkill ${pid} failed`, err?.stderr ?? err?.message);
+          if (!isAlreadyGoneError(err)) {
+            console.warn(`Failed to terminate Windows wrapper ${pid}:`, err?.message ?? err);
+          }
         }
       }
     }
