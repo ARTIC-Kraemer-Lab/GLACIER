@@ -255,6 +255,27 @@
       "no-schema": "Le schéma du workflow n'est plus disponible ; affichage des paramètres bruts.",
       "raw-json": "JSON brut"
     },
+    "cancel": {
+      "title": "Arrêter l'exécution {{name}} ?",
+      "review": "Les processus et conteneurs suivants sont liés à cette exécution. Rien n'a encore été arrêté.",
+      "identifying": "Identification des processus et conteneurs...",
+      "none": "Aucun processus ni conteneur en cours d'exécution n'a été trouvé.",
+      "stopping": "Arrêt des processus et conteneurs liés...",
+      "running": "En cours",
+      "stopping-target": "Arrêt en cours",
+      "stopped": "Arrêté",
+      "failed": "Échec",
+      "show-command": "Afficher la commande",
+      "hide-command": "Masquer la commande",
+      "completed": "Tous les processus et conteneurs liés se sont arrêtés.",
+      "unconfirmed": "L'arrêt n'a pas pu être confirmé.",
+      "force-hint": "Certaines cibles ne se sont pas arrêtées. L'arrêt forcé les termine et supprime leurs conteneurs.",
+      "force-title": "Forcer l'arrêt de cette exécution ?",
+      "force-confirm": "L'arrêt forcé termine immédiatement les processus restants et supprime leurs conteneurs. L'exécution ne pourra pas effectuer son nettoyage.",
+      "closed-running": "L'arrêt continue en arrière-plan.",
+      "stop": "Arrêter l'exécution",
+      "force": "Arrêt forcé"
+    },
     "execution": {
       "actions": "Actions",
       "cancel": "Annuler",

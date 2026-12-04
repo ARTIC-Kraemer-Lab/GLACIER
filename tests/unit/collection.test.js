@@ -991,9 +991,7 @@ describe('Collection', () => {
   });
 
   describe('cancelWorkflowInstance', () => {
-    it('stops each PID gracefully and marks the instance cancelled', async () => {
-      const killSpy = vi.spyOn(collection, 'killPID').mockReturnValue(true);
-      vi.spyOn(collection, 'verifyProcess').mockResolvedValue(false);
+    it('delegates to the verified stop manager', async () => {
       const instance = {
         id: 'test',
         name: 'test',
@@ -1003,20 +1001,31 @@ describe('Collection', () => {
         status: 'running'
       };
       collection.workflow_instances = [instance];
+      const startSpy = vi.spyOn(collection, 'startWorkflowStop').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'graceful',
+        phase: 'stopping',
+        targets: [],
+        startedAt: new Date().toISOString()
+      });
+      vi.spyOn(collection, 'queryWorkflowStopStatus').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'graceful',
+        phase: 'completed',
+        targets: [],
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString()
+      });
 
       const result = await collection.cancelWorkflowInstance(instance, 50);
 
-      expect(killSpy).toHaveBeenCalledTimes(2);
-      expect(killSpy).toHaveBeenCalledWith(100, 'graceful');
-      expect(killSpy).toHaveBeenCalledWith(200, 'graceful');
-      expect(instance.processes).toEqual([]);
-      expect(instance.status).toBe('cancelled');
+      expect(startSpy).toHaveBeenCalledWith(instance, 'graceful');
       expect(result).toEqual({ stopped: true });
     });
 
     it('keeps the descriptors when the run does not stop', async () => {
-      vi.spyOn(collection, 'killPID').mockReturnValue(true);
-      vi.spyOn(collection, 'verifyProcess').mockResolvedValue(true);
       const instance = {
         id: 'test',
         name: 'test',
@@ -1026,6 +1035,23 @@ describe('Collection', () => {
         status: 'running'
       };
       collection.workflow_instances = [instance];
+      vi.spyOn(collection, 'startWorkflowStop').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'graceful',
+        phase: 'stopping',
+        targets: [],
+        startedAt: new Date().toISOString()
+      });
+      vi.spyOn(collection, 'queryWorkflowStopStatus').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'graceful',
+        phase: 'failed',
+        targets: [],
+        message: 'still running',
+        startedAt: new Date().toISOString()
+      });
 
       const result = await collection.cancelWorkflowInstance(instance, 50);
 
@@ -1056,9 +1082,7 @@ describe('Collection', () => {
   });
 
   describe('killWorkflowInstance', () => {
-    it('force kills each PID and marks the instance cancelled', async () => {
-      const killSpy = vi.spyOn(collection, 'killPID').mockReturnValue(true);
-      vi.spyOn(collection, 'verifyProcess').mockResolvedValue(false);
+    it('delegates to the verified force stop manager', async () => {
       const instance = {
         id: 'test',
         name: 'test',
@@ -1068,18 +1092,31 @@ describe('Collection', () => {
         status: 'running'
       };
       collection.workflow_instances = [instance];
+      const startSpy = vi.spyOn(collection, 'startWorkflowStop').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'force',
+        phase: 'stopping',
+        targets: [],
+        startedAt: new Date().toISOString()
+      });
+      vi.spyOn(collection, 'queryWorkflowStopStatus').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'force',
+        phase: 'completed',
+        targets: [],
+        startedAt: new Date().toISOString(),
+        completedAt: new Date().toISOString()
+      });
 
       const result = await collection.killWorkflowInstance(instance, 50);
 
-      expect(killSpy).toHaveBeenCalledWith(100, 'kill');
-      expect(instance.processes).toEqual([]);
-      expect(instance.status).toBe('cancelled');
+      expect(startSpy).toHaveBeenCalledWith(instance, 'force');
       expect(result).toEqual({ stopped: true });
     });
 
     it('keeps the descriptors when the process survives the force kill', async () => {
-      vi.spyOn(collection, 'killPID').mockReturnValue(true);
-      vi.spyOn(collection, 'verifyProcess').mockResolvedValue(true);
       const instance = {
         id: 'test',
         name: 'test',
@@ -1089,6 +1126,23 @@ describe('Collection', () => {
         status: 'running'
       };
       collection.workflow_instances = [instance];
+      vi.spyOn(collection, 'startWorkflowStop').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'force',
+        phase: 'stopping',
+        targets: [],
+        startedAt: new Date().toISOString()
+      });
+      vi.spyOn(collection, 'queryWorkflowStopStatus').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test',
+        mode: 'force',
+        phase: 'failed',
+        targets: [],
+        message: 'still running',
+        startedAt: new Date().toISOString()
+      });
 
       const result = await collection.killWorkflowInstance(instance, 50);
 
@@ -1119,6 +1173,41 @@ describe('Collection', () => {
 
     it('throws for unknown instance', async () => {
       await expect(collection.deleteWorkflowInstance({ id: 'x' })).rejects.toThrow('not found');
+    });
+
+    it('does not delete when a process or container cannot be verified stopped', async () => {
+      const instPath = path.join(tmpDir, 'instances', 'owner', 'repo@v1.0', 'test-instance');
+      fs.mkdirSync(instPath, { recursive: true });
+      const instance = {
+        id: 'test-instance',
+        name: 'test',
+        workflow_version: {},
+        path: instPath,
+        processes: [{ pid: 123, cmd: 'nextflow' }],
+        status: 'running'
+      };
+      collection.workflow_instances = [instance];
+      vi.spyOn(collection, 'startWorkflowStop').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test-instance',
+        mode: 'force',
+        phase: 'stopping',
+        targets: [],
+        startedAt: new Date().toISOString()
+      });
+      vi.spyOn(collection, 'queryWorkflowStopStatus').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test-instance',
+        mode: 'force',
+        phase: 'failed',
+        targets: [],
+        message: 'still running',
+        startedAt: new Date().toISOString()
+      });
+
+      await expect(collection.deleteWorkflowInstance(instance)).rejects.toThrow('still running');
+      expect(fs.existsSync(instPath)).toBe(true);
+      expect(collection.workflow_instances).toHaveLength(1);
     });
   });
 

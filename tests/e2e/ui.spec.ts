@@ -1,6 +1,7 @@
 import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import cssEscape from 'css.escape';
 import { test, expect } from './fixtures';
 import { Page } from '@playwright/test';
@@ -26,6 +27,107 @@ async function waitForLogLine(page: Page, text: string | RegExp, timeout = 60000
     predicate: (msg) =>
       text instanceof RegExp ? text.test(msg.text()) : msg.text().includes(text),
     timeout
+  });
+}
+
+function toPosixPath(value: string): string {
+  return value
+    .replace(/^\\\\\?\\/, '')
+    .replace(/\\/g, '/')
+    .replace(/^([A-Za-z]):\//, (_, drive: string) => `/mnt/${drive.toLowerCase()}/`);
+}
+
+function dockerCli(args: string[]): string {
+  if (process.platform === 'win32') {
+    const command = ['docker', ...args].map((arg) => `'${arg.replace(/'/g, `'\\''`)}'`).join(' ');
+    return execFileSync('wsl.exe', ['-d', 'glacier', '-u', 'root', '--', 'bash', '-lc', command], {
+      encoding: 'utf8'
+    });
+  }
+  return execFileSync('docker', args, { encoding: 'utf8' });
+}
+
+function dockerAvailable(): boolean {
+  try {
+    dockerCli(['info']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function containersForWorkdir(workdir: string): any[] {
+  let ids: string[] = [];
+  try {
+    ids = dockerCli(['ps', '-aq', '--no-trunc']).trim().split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+  if (ids.length === 0) return [];
+  const infos: any[] = [];
+  for (const id of ids) {
+    try {
+      infos.push(...JSON.parse(dockerCli(['inspect', id])));
+    } catch {
+      // The container can disappear between `docker ps` and `docker inspect`.
+    }
+  }
+  let resolved = workdir;
+  try {
+    resolved = fs.realpathSync(workdir);
+  } catch {
+    /* not created yet */
+  }
+  const base = (process.platform === 'win32' ? toPosixPath(resolved) : path.resolve(resolved))
+    .replace(/\/+$/, '')
+    .toLowerCase();
+  return infos.filter((info: any) => {
+    const source = String(info?.Config?.WorkingDir ?? '')
+      .replace(/\/+$/, '')
+      .toLowerCase();
+    return source === base || source.startsWith(`${base}/`);
+  });
+}
+
+function activeContainersForWorkdir(workdir: string): any[] {
+  return containersForWorkdir(workdir).filter((info: any) => info?.State?.Running === true);
+}
+
+function processesForInstance(instancePath: string): string[] {
+  const output =
+    process.platform === 'win32'
+      ? execFileSync('wsl.exe', ['-d', 'glacier', '--', 'ps', '-eo', 'pid=,pgid=,stat=,args='], {
+          encoding: 'utf8'
+        })
+      : execFileSync('ps', ['-axo', 'pid=,pgid=,stat=,command='], { encoding: 'utf8' });
+
+  let resolved = instancePath;
+  try {
+    resolved = fs.realpathSync(instancePath);
+  } catch {
+    /* no instance folder */
+  }
+  const bases =
+    process.platform === 'win32'
+      ? [toPosixPath(resolved), toPosixPath(instancePath), path.resolve(instancePath)]
+      : [resolved, path.resolve(instancePath)];
+  const referencesBase = (command: string, base: string): boolean => {
+    const normalised = command.replace(/\\/g, '/');
+    const needle = base.replace(/\\/g, '/');
+    let index = normalised.indexOf(needle);
+    while (index !== -1) {
+      const next = normalised[index + needle.length];
+      if (next === undefined || next === '/' || next === ' ' || next === '"' || next === "'") {
+        return true;
+      }
+      index = normalised.indexOf(needle, index + 1);
+    }
+    return false;
+  };
+  return output.split('\n').filter((line) => {
+    const match = line.match(/^\s*\d+\s+\d+\s+(\S+)\s*(.*)$/);
+    if (!match || match[1].startsWith('Z')) return false;
+    return bases.some((base) => referencesBase(match[2], base));
   });
 }
 
@@ -211,7 +313,7 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
     'Cancellation behaviour is browser-independent'
   );
   test.setTimeout(TIMEOUT_CANCEL_TEST);
-  const { collectionsPath } = await setupLocalCollections(page);
+  const { collectionsPath, docsPath } = await setupLocalCollections(page);
 
   // Launch the sleep workflow with a long enough run to cancel it
   await page.click('#sidebar-library-button');
@@ -223,25 +325,43 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
 
   const instanceName = await page.getByTestId('instance-name').textContent();
   expect(instanceName).toBeTruthy();
+  const instancePath = path.join(docsPath, 'instances', 'glacier', 'sleep@main', instanceName!);
 
   // The ProcessTracker tree shows SLEEPER once Nextflow has started the pipeline
   await expect(page.getByText('SLEEPER', { exact: true }).first()).toBeVisible({
     timeout: TIMEOUT_60s
   });
+  // Confirm the host/WSL process scan used by cancellation can see the run.
+  await expect
+    .poll(() => processesForInstance(instancePath).length, { timeout: TIMEOUT_60s })
+    .toBeGreaterThan(0);
 
   await page.click('#execution-actions-button');
   await page.click('#execution-cancel');
 
-  // Confirm the in-app dialog (no native window.confirm, so this works on
-  // every platform including Electron on macOS).
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.click('#execution-confirm-okay');
+  // The cancel dialog identifies linked processes before sending any signal.
+  const cancelDialog = page.getByRole('dialog');
+  await expect(cancelDialog).toBeVisible();
+  await expect(cancelDialog.getByText(/Nextflow process \d+/).first()).toBeVisible();
+  await expect(cancelDialog.getByTestId('cancel-target-running').first()).toBeVisible();
+  await page.click('#cancel-stop-button');
+
+  // Only verified stops are reported as cancelled.
+  await expect(
+    cancelDialog.getByText('All linked processes and containers have stopped.')
+  ).toBeVisible({ timeout: TIMEOUT_60s });
+  await expect(cancelDialog.getByTestId('cancel-target-stopped').first()).toBeVisible();
+  await page.click('#cancel-close-button');
 
   // A cancelled run must not be reported as failed
   await expect(page.locator('#workflow-status-chip')).toHaveText('Cancelled', {
     timeout: TIMEOUT_60s
   });
   await expect(page.getByText('Failed', { exact: true })).toHaveCount(0);
+
+  await expect
+    .poll(() => processesForInstance(instancePath).length, { timeout: TIMEOUT_60s })
+    .toBe(0);
 
   // The Instances list reports the same status
   await page.click('#sidebar-instances-button');
@@ -258,6 +378,109 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
       { timeout: TIMEOUT_30s }
     )
     .toBe('cancelled');
+});
+
+test('cancel verifies container cleanup', async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'Web (chromium)',
+    'The container backend is shared; one transport is sufficient'
+  );
+  const hasDocker = dockerAvailable();
+  test.skip(process.platform === 'darwin' && !hasDocker, 'Docker is not available on macOS CI');
+  if (process.platform !== 'darwin') {
+    expect(hasDocker, 'Docker must be available for the container tests').toBe(true);
+  }
+  test.setTimeout(TIMEOUT_CANCEL_TEST);
+  const { docsPath } = await setupLocalCollections(page);
+
+  await page.click('#sidebar-library-button');
+  await page.click(`#card-${cssEscape('cancel-docker')}`);
+  await page.getByRole('button', { name: 'Launch Workflow' }).click();
+
+  const instanceName = await page.getByTestId('instance-name').textContent();
+  expect(instanceName).toBeTruthy();
+  const workdir = path.join(
+    docsPath,
+    'instances',
+    'glacier',
+    'cancel-docker@main',
+    instanceName!,
+    'work'
+  );
+
+  await expect
+    .poll(() => activeContainersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
+    .toBeGreaterThan(0);
+
+  await page.click('#execution-actions-button');
+  await page.click('#execution-cancel');
+
+  const cancelDialog = page.getByRole('dialog');
+  await expect(cancelDialog.getByText(/Container /)).toBeVisible({ timeout: TIMEOUT_30s });
+  await expect(cancelDialog.getByTestId('cancel-target-running').first()).toBeVisible();
+  await page.click('#cancel-stop-button');
+
+  await expect(
+    cancelDialog.getByText('All linked processes and containers have stopped.')
+  ).toBeVisible({ timeout: TIMEOUT_CANCEL_TEST });
+  await expect(cancelDialog.getByTestId('cancel-target-stopped').first()).toBeVisible();
+  await page.click('#cancel-close-button');
+
+  await expect(page.locator('#workflow-status-chip')).toHaveText('Cancelled', {
+    timeout: TIMEOUT_60s
+  });
+  await expect.poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s }).toBe(0);
+  await expect
+    .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
+    .toBe(0);
+});
+
+test('wipe verifies container cleanup before deleting', async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'Web (chromium)',
+    'The container backend is shared; one transport is sufficient'
+  );
+  const hasDocker = dockerAvailable();
+  test.skip(process.platform === 'darwin' && !hasDocker, 'Docker is not available on macOS CI');
+  if (process.platform !== 'darwin') {
+    expect(hasDocker, 'Docker must be available for the container tests').toBe(true);
+  }
+  test.setTimeout(TIMEOUT_CANCEL_TEST);
+  const { docsPath } = await setupLocalCollections(page);
+
+  await page.click('#sidebar-library-button');
+  await page.click(`#card-${cssEscape('cancel-docker')}`);
+  await page.getByRole('button', { name: 'Launch Workflow' }).click();
+
+  const instanceName = await page.getByTestId('instance-name').textContent();
+  expect(instanceName).toBeTruthy();
+  const workdir = path.join(
+    docsPath,
+    'instances',
+    'glacier',
+    'cancel-docker@main',
+    instanceName!,
+    'work'
+  );
+  await expect
+    .poll(() => activeContainersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
+    .toBeGreaterThan(0);
+
+  await page.click('#sidebar-instances-button');
+  await page.getByText(instanceName!, { exact: true }).click();
+  await page.getByRole('button', { name: 'Wipe from disk' }).click();
+  const wipeDialog = page.getByRole('dialog');
+  await expect(wipeDialog).toBeVisible();
+  await wipeDialog.getByRole('button', { name: 'Wipe from disk' }).click();
+
+  await expect.poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s }).toBe(0);
+  await expect
+    .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
+    .toBe(0);
+  await expect(page.getByTestId(`instance-status-${instanceName}`)).toHaveCount(0);
 });
 
 test('log report captures a failed workflow', async ({ page }, testInfo) => {

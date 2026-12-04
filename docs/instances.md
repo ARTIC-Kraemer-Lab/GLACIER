@@ -26,7 +26,7 @@ Click the status icon of any instance to open its detail page. Depending on the 
 
 ## Deleting an instance
 
-Use the **Delete** button in the Actions column. If the instance is still running, GLACIER will kill the processes first. This removes the instance directory and all its contents (work directory, logs, reports, parameters).
+Use the **Wipe from disk** action in the instance row. If the instance is still running, GLACIER stops its linked processes and containers and verifies that they are gone before deleting anything. If a process or container cannot be stopped, the wipe is refused so it cannot silently orphan work. This removes the instance directory and all its contents (work directory, logs, reports, parameters).
 
 > Deleting a *completed* instance is safe — your pipeline outputs should be moved elsewhere first if you want to keep them.
 

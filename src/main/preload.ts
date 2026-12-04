@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('get-workflow-instance-profile', instance),
   getWorkflowInstanceConfig: (instance: any) =>
     ipcRenderer.invoke('get-workflow-instance-config', instance),
+  inspectWorkflowTargets: (instance: any) =>
+    ipcRenderer.invoke('inspect-workflow-targets', instance),
+  startWorkflowStop: (instance: any, mode: any) =>
+    ipcRenderer.invoke('start-workflow-stop', instance, mode),
+  queryWorkflowStopStatus: (stopId: string) =>
+    ipcRenderer.invoke('query-workflow-stop-status', stopId),
   cancelWorkflowInstance: (instance: any) =>
     ipcRenderer.invoke('cancel-workflow-instance', instance),
   resetWorkflowInstanceStatus: (instance: any) =>

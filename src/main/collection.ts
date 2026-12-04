@@ -48,6 +48,8 @@ import {
   extractSchemaDefaults,
   loadCatalogueConfig
 } from './catalogue-config.js';
+import { StopManager } from './stop.js';
+import { StopMode, StopStatus } from '../types/stop.js';
 import {
   CatalogueConfigFile,
   CatalogueEntryRef,
@@ -480,6 +482,7 @@ export class Collection {
   catalogueParseErrors: CatalogueParseError[] = [];
   workflows: Workflow[] = [];
   workflow_instances: WorkflowInstance[] = [];
+  private stopManager = new StopManager();
 
   installable_repos: IRepoVersions[] = [];
 
@@ -1854,6 +1857,69 @@ export class Collection {
     };
   }
 
+  /** Discover the processes and containers linked to an instance without stopping them. */
+  async inspectWorkflowTargets(instance: IWorkflowInstance): Promise<StopStatus> {
+    const local_instance = this.workflow_instances.find((inst) => inst.id === instance.id);
+    if (!local_instance) {
+      throw new Error(`Instance ${instance.id} not found in collection.`);
+    }
+    return this.stopManager.inspect(
+      local_instance.id,
+      local_instance.path,
+      local_instance.processes
+    );
+  }
+
+  /** Start a stop operation and return immediately; poll queryWorkflowStopStatus for progress. */
+  async startWorkflowStop(
+    instance: IWorkflowInstance,
+    mode: StopMode = 'graceful'
+  ): Promise<StopStatus> {
+    const local_instance = this.workflow_instances.find((inst) => inst.id === instance.id);
+    if (!local_instance) {
+      throw new Error(`Instance ${instance.id} not found in collection.`);
+    }
+    return this.stopManager.start(
+      local_instance.id,
+      local_instance.path,
+      local_instance.processes,
+      mode,
+      (stopped) => {
+        if (stopped) {
+          local_instance.processes = [];
+          this.recordRunWorkflow(local_instance, WorkflowStatus.Cancelled);
+        }
+      }
+    );
+  }
+
+  async queryWorkflowStopStatus(stopId: string): Promise<StopStatus | null> {
+    return this.stopManager.query(stopId);
+  }
+
+  /** Wait for a stop operation to finish (used by wipe/delete and legacy API calls). */
+  private async waitForWorkflowStop(stopId: string, timeoutMs: number): Promise<StopStatus | null> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const status = await this.queryWorkflowStopStatus(stopId);
+      if (status && (status.phase === 'completed' || status.phase === 'failed')) {
+        return status;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return this.queryWorkflowStopStatus(stopId);
+  }
+
+  private async stopInstanceAndWait(
+    instance: IWorkflowInstance,
+    mode: StopMode,
+    timeoutMs = 30_000
+  ): Promise<boolean> {
+    const status = await this.startWorkflowStop(instance, mode);
+    const finished = await this.waitForWorkflowStop(status.id, timeoutMs);
+    return finished?.phase === 'completed';
+  }
+
   async updateWorkflowInstanceStatus(instance: IWorkflowInstance): Promise<string> {
     // Run nextflow log and get last status
     // Find Instance
@@ -2019,30 +2085,9 @@ export class Collection {
   }
 
   /**
-   * Wait until none of the descriptors are alive, or the timeout elapses.
-   * Returns true when every process has exited.
-   */
-  private async waitForProcessesToExit(
-    descriptors: ProcessDescriptor[],
-    timeoutMs: number
-  ): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    const pollMs = 250;
-    while (true) {
-      const alive: ProcessDescriptor[] = [];
-      for (const desc of descriptors) {
-        if (await this.verifyProcess(desc)) alive.push(desc);
-      }
-      if (alive.length === 0) return true;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) return false;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
-    }
-  }
-
-  /**
-   * Ask the run to stop gracefully. Reports whether it actually exited: when it
-   * did not, the process descriptors are kept so the caller can force cancel it.
+   * Ask the run to stop gracefully. Reports whether every linked process and
+   * container was verified gone: when it was not, the process descriptors are
+   * kept so the caller can force cancel it.
    */
   async cancelWorkflowInstance(
     instance: IWorkflowInstance,
@@ -2056,28 +2101,15 @@ export class Collection {
     if (local_instance.processes.length === 0) {
       throw new Error(`Instance ${instance.id} has no running process.`);
     }
-    for (const desc of local_instance.processes) {
-      try {
-        if (desc.containerId) {
-          const { docker } = await import('../runners/docker/docker.js');
-          const container = docker.getContainer(desc.containerId);
-          await container.stop({ t: 10 });
-        } else {
-          const success = this.killPID(desc.pid, 'graceful');
-          if (!success) {
-            console.error(`Failed to stop PID ${desc.pid} for instance ${instance.id}`);
-          }
-        }
-      } catch (err) {
-        console.error(`Failed to stop process for instance ${instance.id}: ${err}`);
-      }
-    }
-    const stopped = await this.waitForProcessesToExit(local_instance.processes, timeoutMs);
-    if (stopped) {
-      local_instance.processes = [];
-      this.recordRunWorkflow(local_instance, WorkflowStatus.Cancelled);
-    }
-    return { stopped };
+    // The stop manager allows 15s for verification; give it enough time to
+    // report a definitive result rather than returning a stale "stopping".
+    return {
+      stopped: await this.stopInstanceAndWait(
+        local_instance,
+        'graceful',
+        Math.max(timeoutMs, 20_000)
+      )
+    };
   }
 
   async resetWorkflowInstanceStatus(instance: IWorkflowInstance): Promise<void> {
@@ -2111,8 +2143,9 @@ export class Collection {
   }
 
   /**
-   * Force the run to stop without letting Nextflow clean up. Reports whether it
-   * actually exited; descriptors are kept when it did not, so it can be retried.
+   * Force the run to stop without letting Nextflow clean up. Reports whether
+   * every linked process and container was verified gone; descriptors are kept
+   * when it was not, so it can be retried.
    */
   async killWorkflowInstance(
     instance: IWorkflowInstance,
@@ -2126,28 +2159,9 @@ export class Collection {
     if (local_instance.processes.length === 0) {
       throw new Error(`Instance ${instance.id} has no running process.`);
     }
-    for (const desc of local_instance.processes) {
-      try {
-        if (desc.containerId) {
-          const { docker } = await import('../runners/docker/docker.js');
-          const container = docker.getContainer(desc.containerId);
-          await container.kill();
-        } else {
-          const success = this.killPID(desc.pid, 'kill');
-          if (!success) {
-            console.error(`Failed to kill PID ${desc.pid} for instance ${instance.id}`);
-          }
-        }
-      } catch (err) {
-        console.error(`Failed to kill process for instance ${instance.id}: ${err}`);
-      }
-    }
-    const stopped = await this.waitForProcessesToExit(local_instance.processes, timeoutMs);
-    if (stopped) {
-      local_instance.processes = [];
-      this.recordRunWorkflow(local_instance, WorkflowStatus.Cancelled);
-    }
-    return { stopped };
+    return {
+      stopped: await this.stopInstanceAndWait(local_instance, 'force', Math.max(timeoutMs, 20_000))
+    };
   }
 
   async deleteWorkflowInstance(instance: IWorkflowInstance): Promise<void> {
@@ -2159,9 +2173,13 @@ export class Collection {
       throw new Error(`Instance ${instance.id} not found in collection.`);
     }
     const local_instance = this.workflow_instances[local_instance_index];
-    // Ensure no running processes
-    if (local_instance.processes.length > 0) {
-      await this.killWorkflowInstance(instance);
+    // Verify that no process or container is still running before deleting.
+    // A failure here must not silently orphan work.
+    const stopped = await this.stopInstanceAndWait(local_instance, 'force');
+    if (!stopped) {
+      throw new Error(
+        `Cannot delete instance ${instance.id}: some processes or containers are still running.`
+      );
     }
     // Delete folder
     if (safeFs.existsSync(local_instance.path)) {

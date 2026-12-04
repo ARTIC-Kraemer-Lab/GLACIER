@@ -175,6 +175,21 @@ app.post('/api/get-workflow-instance-config', async (req, res) =>
   post_response(res, call(collection.getWorkflowInstanceConfig.bind(collection), req.body.instance))
 );
 
+app.post('/api/inspect-workflow-targets', async (req, res) =>
+  post_response(res, call(collection.inspectWorkflowTargets.bind(collection), req.body.instance))
+);
+
+app.post('/api/start-workflow-stop', async (req, res) =>
+  post_response(
+    res,
+    call(collection.startWorkflowStop.bind(collection), req.body.instance, req.body.mode)
+  )
+);
+
+app.post('/api/query-workflow-stop-status', async (req, res) =>
+  post_response(res, call(collection.queryWorkflowStopStatus.bind(collection), req.body.stopId))
+);
+
 app.post('/api/cancel-workflow-instance', async (req, res) =>
   post_response(res, call(collection.cancelWorkflowInstance.bind(collection), req.body.instance))
 );

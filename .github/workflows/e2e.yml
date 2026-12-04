@@ -43,6 +43,9 @@ jobs:
           node -e "const fs=require('fs'),path=require('path');const d='node_modules/electron';const t=path.join(d,'path.txt');if(!fs.existsSync(t))throw new Error('Electron path.txt missing at '+t);const b=path.join(d,'dist',fs.readFileSync(t,'utf8').trim());if(!fs.existsSync(b))throw new Error('Electron binary missing at '+b);console.log('Electron binary at '+b)"
       - name: Platform specific CI setup
         run: ./tests/e2e/ci-setup.sh
+      - name: Pull test container image
+        if: runner.os == 'Linux'
+        run: docker pull ubuntu:24.04
       - name: Build GLACIER
         run: npm run build
       - name: Run Playwright tests
