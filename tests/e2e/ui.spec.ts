@@ -32,6 +32,7 @@ async function waitForLogLine(page: Page, text: string | RegExp, timeout = 60000
 
 function toPosixPath(value: string): string {
   return value
+    .replace(/^\\\\\?\\/, '')
     .replace(/\\/g, '/')
     .replace(/^([A-Za-z]):\//, (_, drive: string) => `/mnt/${drive.toLowerCase()}/`);
 }
@@ -65,14 +66,12 @@ function containersForWorkdir(workdir: string): any[] {
   if (ids.length === 0) return [];
   const infos = JSON.parse(dockerCli(['inspect', ...ids]));
   let resolved = workdir;
-  if (process.platform !== 'win32') {
-    try {
-      resolved = fs.realpathSync(workdir);
-    } catch {
-      /* not created yet */
-    }
+  try {
+    resolved = fs.realpathSync(workdir);
+  } catch {
+    /* not created yet */
   }
-  const base = (process.platform === 'win32' ? toPosixPath(workdir) : path.resolve(resolved))
+  const base = (process.platform === 'win32' ? toPosixPath(resolved) : path.resolve(resolved))
     .replace(/\/+$/, '')
     .toLowerCase();
   return infos.filter((info: any) => {
@@ -92,16 +91,14 @@ function processesForInstance(instancePath: string): string[] {
       : execFileSync('ps', ['-axo', 'pid=,pgid=,stat=,command='], { encoding: 'utf8' });
 
   let resolved = instancePath;
-  if (process.platform !== 'win32') {
-    try {
-      resolved = fs.realpathSync(instancePath);
-    } catch {
-      /* no instance folder */
-    }
+  try {
+    resolved = fs.realpathSync(instancePath);
+  } catch {
+    /* no instance folder */
   }
   const bases =
     process.platform === 'win32'
-      ? [toPosixPath(instancePath), path.resolve(instancePath)]
+      ? [toPosixPath(resolved), toPosixPath(instancePath), path.resolve(instancePath)]
       : [resolved, path.resolve(instancePath)];
   const referencesBase = (command: string, base: string): boolean => {
     const normalised = command.replace(/\\/g, '/');

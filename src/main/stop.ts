@@ -28,25 +28,27 @@ interface LocalProcess {
 
 export function toPosixPath(value: string): string {
   return value
+    .replace(/^\\\\\?\\/, '')
     .replace(/\\/g, '/')
     .replace(/^([A-Za-z]):\//, (_, drive: string) => `/mnt/${drive.toLowerCase()}/`);
 }
 
 function canonicalPath(value: string): string {
-  if (is_windows) return value;
   try {
-    return fs.realpathSync(value);
+    return fs.realpathSync.native(value);
   } catch {
     return value;
   }
 }
 
 function instancePosixPath(instancePath: string): string {
-  return is_windows ? toPosixPath(instancePath) : canonicalPath(path.resolve(instancePath));
+  if (is_windows) return toPosixPath(canonicalPath(instancePath));
+  return canonicalPath(path.resolve(instancePath));
 }
 
 function instanceWorkDir(instancePath: string): string {
-  return canonicalPath(instancePosixPath(path.join(instancePath, 'work')));
+  if (is_windows) return toPosixPath(canonicalPath(path.join(instancePath, 'work')));
+  return canonicalPath(path.join(instancePath, 'work'));
 }
 
 function normalisePath(value: string): string {
