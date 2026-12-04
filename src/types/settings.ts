@@ -14,6 +14,7 @@ export const SettingsKey = {
   AutoStoreDir: 'autoStoreDir',
   NextflowSyntaxParser: 'nextflowSyntaxParser',
   AutoOutdir: 'autoOutdir',
+  AlwaysShowDescriptions: 'alwaysShowDescriptions',
   RememberLastParams: 'rememberLastParams',
   OutputPath: 'outputPath',
   StoreDirPath: 'storeDirPath',

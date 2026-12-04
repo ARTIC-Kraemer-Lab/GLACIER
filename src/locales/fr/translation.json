@@ -336,6 +336,8 @@
     "show-hidden-params": "Afficher les paramètres cachés",
     "remember-last-params": "Mémoriser les derniers paramètres utilisés",
     "remember-last-params-desc": "Les nouvelles instances démarrent avec les paramètres modifiés lors de la dernière exécution de la même entrée de workflow. Les répertoires de sortie et de stockage sont toujours recalculés.",
+    "always-show-descriptions": "Toujours afficher les descriptions des paramètres",
+    "always-show-descriptions-desc": "Lorsque cette option est désactivée, les descriptions ne s'affichent que lorsqu'un champ a le focus. Les résumés d'exécution en lecture seule n'afficheront pas les descriptions.",
     "auto-store-dir": "Résolution automatique du paramètre store_dir",
     "auto-outdir": "Résolution automatique du paramètre outdir",
     "output-folder": "Dossier de sortie",

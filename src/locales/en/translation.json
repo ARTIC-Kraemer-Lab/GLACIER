@@ -340,6 +340,8 @@
     "show-hidden-params": "Show hidden parameters",
     "remember-last-params": "Remember last used parameters",
     "remember-last-params-desc": "New instances start from the parameters changed in the last run of the same workflow entry. Output and store directories are always recalculated.",
+    "always-show-descriptions": "Always show parameter descriptions",
+    "always-show-descriptions-desc": "When off, descriptions appear only while a field has focus. Read-only run summaries will not show descriptions.",
     "auto-store-dir": "Auto-resolve store_dir parameter",
     "auto-outdir": "Auto-resolve outdir parameter",
     "output-folder": "Output folder",

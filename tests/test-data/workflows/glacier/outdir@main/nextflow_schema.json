@@ -9,13 +9,29 @@
       "default": "results",
       "format": "directory-path",
       "title": "Output directory",
-      "description": "The output directory for workflow results."
+      "description": "The output directory for workflow results.",
+      "help_text": "Defaults to a per-instance output directory when auto-resolve outdir is enabled in Settings."
     },
     "message": {
       "type": "string",
       "default": "hello",
       "title": "Message",
-      "description": "A message to include in the output."
+      "description": "A message to include in the output.",
+      "help_text": "Written to output.txt and report.html in the output directory. Useful for checking which instance produced a set of results."
+    },
+    "verbose": {
+      "type": "boolean",
+      "default": false,
+      "title": "Verbose output",
+      "description": "Print extra progress information.",
+      "help_text": "Currently a no-op in the test workflow; included to exercise boolean help text."
+    },
+    "mode": {
+      "type": "string",
+      "default": "fast",
+      "title": "Mode",
+      "description": "Processing mode.",
+      "enum": ["fast", "slow"]
     }
   }
 }

@@ -28,6 +28,8 @@ The main configuration view. GLACIER reads the workflow's effective schema (the 
 - **Save parameters** to a `.json` file for reuse.
 - **Defaults** to discard edits and remembered values and restore the catalogue/schema defaults plus the instance's output directory.
 
+When a schema parameter defines both a `description` and a longer `help_text`, the description stays visible under the field and the help text is shown in a tooltip when hovering the control itself. The tooltip also works in the read-only Parameters view on the Monitor page. Descriptions can be configured to appear only while a field is focused with **Settings → Advanced options → Always show parameter descriptions**.
+
 New instances start with values changed in the last launched run of the same workflow entry. Output and store directories are always recalculated. Disable this behaviour with **Settings → Advanced options → Remember last used parameters**.
 
 ### Execution profiles

@@ -21,7 +21,14 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../src/renderer/services/api.js', () => ({ API: api }));
-vi.mock('@jsonforms/react', () => ({ JsonForms: () => <div data-testid="jsonforms" /> }));
+vi.mock('@jsonforms/react', () => ({
+  JsonForms: (props: any) => (
+    <div
+      data-testid="jsonforms"
+      data-show-descriptions={String(props.config?.showUnfocusedDescription)}
+    />
+  )
+}));
 vi.mock('../../../src/renderer/pages/Parameters/renderers', () => ({ renderers: [] }));
 vi.mock('@jsonforms/core', async (importOriginal) => {
   const actual = await importOriginal();
@@ -60,7 +67,12 @@ function renderPage(props = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   api.getAvailableProfiles.mockResolvedValue({ ok: true, data: ['standard'] });
-  api.settingsGet.mockResolvedValue({ ok: true, data: false });
+  api.settingsGet.mockImplementation((key: string) =>
+    Promise.resolve({
+      ok: true,
+      data: key === 'alwaysShowDescriptions'
+    })
+  );
   api.getWorkflowInstanceConfig.mockResolvedValue({
     ok: true,
     data: {
@@ -152,5 +164,20 @@ describe('Parameters defaults button', () => {
     });
     renderPage();
     expect(await screen.findByText('parameters.config-warning')).toBeInTheDocument();
+  });
+
+  it('passes the always-show-descriptions setting to the form', async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId('jsonforms')).toHaveAttribute('data-show-descriptions', 'true')
+    );
+  });
+
+  it('passes focus-only descriptions to the form when configured', async () => {
+    api.settingsGet.mockResolvedValue({ ok: true, data: false });
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId('jsonforms')).toHaveAttribute('data-show-descriptions', 'false')
+    );
   });
 });
