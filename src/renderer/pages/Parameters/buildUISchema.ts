@@ -7,27 +7,39 @@ export function buildUISchema(
   schema: JSONSchema,
   opts?: {
     showHidden?: boolean;
+    alwaysShowDescriptions?: boolean;
   }
 ): UISchemaElement {
   const showHidden = !!opts?.showHidden;
+  const alwaysShowDescriptions = opts?.alwaysShowDescriptions !== false;
 
-  // Normalize help_text into description so all renderers (standard + custom)
-  // see the same text via ControlProps.description
-  function normalizeDescriptions(props: Record<string, any>) {
-    for (const k of Object.keys(props)) {
-      const p = props[k];
-      if (p && typeof p === 'object') {
-        p.description = p.description ?? p.help_text;
-      }
-    }
+  // Help text is separate from the description: description is rendered below
+  // the control and help_text is shown in a tooltip on hover.
+  function helpTextFor(property: Record<string, any> | undefined): string | undefined {
+    const help = property?.help_text;
+    if (typeof help !== 'string' || !help) return undefined;
+    if (property?.description === help) return undefined;
+    return help;
   }
-  const defs = schema?.$defs || schema?.definitions || {};
-  for (const key of Object.keys(defs)) {
-    const def = defs[key];
-    if (def?.properties) normalizeDescriptions(def.properties);
+
+  function isBooleanProperty(property: Record<string, any> | undefined): boolean {
+    const type = property?.type;
+    return Array.isArray(type) ? type.includes('boolean') : type === 'boolean';
   }
-  normalizeDescriptions(schema?.properties ?? {});
-  normalizeDescriptions(schema?.['Launch settings'] ?? {});
+
+  function controlOptions(property: Record<string, any> | undefined) {
+    const helpText = helpTextFor(property);
+    return {
+      description: property?.description,
+      // Boolean controls cannot be focused, so in focus-only mode their
+      // description and help text are combined into a single tooltip.
+      helpText:
+        !alwaysShowDescriptions && isBooleanProperty(property) && property?.description && helpText
+          ? [property.description, helpText].join('\n\n')
+          : helpText,
+      showUnfocusedDescription: alwaysShowDescriptions
+    };
+  }
 
   const categories = Object.entries(schema?.$defs || schema?.definitions || {})
     .map(([key, def]: [string, Record<string, any>]) => {
@@ -57,10 +69,7 @@ export function buildUISchema(
               // of each field is at the root: #/properties/<propName>
               scope: `#/properties/${k}`,
               // Optional: pass descriptions/help_text via options to surface as tooltips
-              options: {
-                description: props[k]?.description ?? props[k]?.help_text
-                // Carry through any enums/format etc. (JSON Forms reads those from the schema)
-              }
+              options: controlOptions(props[k])
             }))
           }
         ]
@@ -99,9 +108,7 @@ export function buildUISchema(
           elements: rootProps.map((k) => ({
             type: 'Control',
             scope: `#/properties/${k}`,
-            options: {
-              description: schema.properties?.[k]?.description ?? schema.properties?.[k]?.help_text
-            }
+            options: controlOptions(schema.properties?.[k])
           }))
         }
       ]
@@ -127,10 +134,7 @@ export function buildUISchema(
           elements: advProps.map((k) => ({
             type: 'Control',
             scope: `#/${advOptField}/${k}`,
-            options: {
-              description:
-                schema[advOptField]?.[k]?.description ?? schema[advOptField]?.[k]?.help_text
-            }
+            options: controlOptions(schema[advOptField]?.[k])
           }))
         }
       ]

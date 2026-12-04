@@ -14,6 +14,7 @@ import { JsonForms } from '@jsonforms/react';
 import { buildUISchema } from '../Parameters/buildUISchema';
 import { renderers } from '../Parameters/renderers';
 import { API } from '../../services/api.js';
+import { SettingsKey } from '../../../types/settings.js';
 import { useTranslation } from 'react-i18next';
 
 // Read-only view of the parameters (and execution profile) saved at launch.
@@ -25,6 +26,13 @@ export default function LaunchedParameters({ instance, showHiddenParams }) {
   const [schema, setSchema] = useState<Record<string, unknown> | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [alwaysShowDescriptions, setAlwaysShowDescriptions] = useState(true);
+
+  useEffect(() => {
+    API.settingsGet(SettingsKey.AlwaysShowDescriptions).then((result) => {
+      if (result.ok && typeof result.data === 'boolean') setAlwaysShowDescriptions(result.data);
+    });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -54,7 +62,9 @@ export default function LaunchedParameters({ instance, showHiddenParams }) {
   }, [instance]);
 
   const isEmpty = !params || Object.keys(params).length === 0;
-  const uischema = schema ? buildUISchema(schema, { showHidden: showHiddenParams }) : null;
+  const uischema = schema
+    ? buildUISchema(schema, { showHidden: showHiddenParams, alwaysShowDescriptions })
+    : null;
 
   return (
     <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', p: 2 }}>
@@ -81,13 +91,21 @@ export default function LaunchedParameters({ instance, showHiddenParams }) {
         ) : isEmpty ? (
           <Typography>{t('monitor.parameters.none')}</Typography>
         ) : schema && uischema ? (
-          <JsonForms
-            readonly
-            schema={schema}
-            uischema={uischema}
-            data={params}
-            renderers={renderers}
-          />
+          <Box
+            sx={{
+              '&& .MuiInputLabel-root, && .MuiFormLabel-root, && .MuiFormControlLabel-label, && .MuiInputBase-input, && .MuiSelect-select, && .MuiFormHelperText-root:not(.Mui-error)':
+                { color: 'text.disabled' }
+            }}
+          >
+            <JsonForms
+              readonly
+              schema={schema}
+              uischema={uischema}
+              data={params}
+              renderers={renderers}
+              config={{ showUnfocusedDescription: alwaysShowDescriptions }}
+            />
+          </Box>
         ) : (
           <>
             <Alert severity="info" sx={{ mb: 2 }}>

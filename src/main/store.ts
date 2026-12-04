@@ -19,6 +19,7 @@ export interface StoreSchema {
   autoStoreDir: boolean;
   nextflowSyntaxParser: string;
   autoOutdir: boolean;
+  alwaysShowDescriptions: boolean;
   rememberLastParams: boolean;
   outputPath: string;
   storeDirPath: string;
@@ -51,6 +52,7 @@ function getInstance() {
           autoStoreDir: { type: 'boolean', default: true },
           nextflowSyntaxParser: { type: 'string', default: '1' },
           autoOutdir: { type: 'boolean', default: true },
+          alwaysShowDescriptions: { type: 'boolean', default: true },
           rememberLastParams: { type: 'boolean', default: true },
           outputPath: { type: 'string', default: '' },
           storeDirPath: { type: 'string', default: '' },

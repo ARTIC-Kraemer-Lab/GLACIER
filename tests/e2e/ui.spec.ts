@@ -685,6 +685,113 @@ test('outdir workflow — autoOutdir ON', async ({ page }) => {
   expect(fs.existsSync(path.join(instancePath, 'results'))).toBe(false);
 });
 
+test('help_text is available as a tooltip in editable and read-only forms', async ({ page }) => {
+  test.setTimeout(TIMEOUT_WORKFLOW_TEST);
+  await setupLocalCollections(page);
+
+  await page.click('#sidebar-library-button');
+  await page.click('#card-outdir');
+  await page.click('#parameters-params-tab');
+
+  const helpControls = page.getByTestId('help-text-control');
+  await expect(helpControls).toHaveCount(3);
+  // With showUnfocusedDescription enabled, descriptions stay visible without focus.
+  await expect(page.getByText('The output directory for workflow results.')).toBeVisible();
+  await expect(page.getByText('A message to include in the output.')).toBeVisible();
+  await expect(page.getByText('Print extra progress information.')).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Output directory' }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('per-instance output directory');
+
+  // Boolean controls must not keep their own description tooltip as well.
+  await page.mouse.move(10, 10);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Verbose output' }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('no-op in the test workflow');
+  await expect(page.getByRole('tooltip')).toHaveCount(1);
+
+  // The same tooltip is available once the run is read-only on the Monitor tab.
+  await page.mouse.move(0, 0);
+  await page.getByRole('button', { name: 'Launch Workflow' }).click();
+  await expect(page.getByText('Completed')).toBeVisible({ timeout: TIMEOUT_WORKFLOW });
+  await page.click('#monitor-parameters-tab');
+
+  const monitorHelpControls = page.getByTestId('help-text-control');
+  await expect(monitorHelpControls).toHaveCount(3);
+  await expect(page.getByText('Print extra progress information.')).toBeVisible();
+  await expect(page.getByText('Processing mode.')).toBeVisible();
+
+  const colorOf = (locator: any) =>
+    locator.evaluate((element: Element) => getComputedStyle(element).color);
+  const disabledColors = await Promise.all([
+    colorOf(page.locator('.MuiInputLabel-root').filter({ hasText: 'Output directory' }).first()),
+    colorOf(page.locator('.MuiInputLabel-root').filter({ hasText: 'Message' }).first()),
+    colorOf(page.locator('.MuiFormLabel-root').filter({ hasText: 'Mode' }).first()),
+    colorOf(
+      page.locator('.MuiFormControlLabel-label').filter({ hasText: 'Verbose output' }).first()
+    ),
+    colorOf(
+      page
+        .locator('.MuiFormHelperText-root')
+        .filter({ hasText: 'A message to include in the output.' })
+        .first()
+    ),
+    colorOf(
+      page.locator('.MuiFormHelperText-root').filter({ hasText: 'Processing mode.' }).first()
+    ),
+    colorOf(page.getByRole('textbox', { name: 'Output directory' }))
+  ]);
+  expect(new Set(disabledColors).size).toBe(1);
+
+  await page.getByRole('textbox', { name: 'Message' }).hover();
+  await expect(page.getByRole('tooltip')).toContainText('Written to output.txt');
+  const tooltipColor = await page
+    .getByRole('tooltip')
+    .evaluate((element) => getComputedStyle(element).color);
+  expect(tooltipColor).not.toBe(disabledColors[0]);
+});
+
+test('descriptions can be limited to focused fields', async ({ page }) => {
+  test.setTimeout(TIMEOUT_WORKFLOW_TEST);
+  await setupLocalCollections(page);
+
+  const openAdvancedSettings = async () => {
+    await page.click('#sidebar-settings-button');
+    await page.click('#settings-advanced-panel');
+  };
+
+  try {
+    await openAdvancedSettings();
+    await page.getByLabel('Always show parameter descriptions').uncheck();
+
+    await page.click('#sidebar-library-button');
+    await page.click('#card-outdir');
+    await page.click('#parameters-params-tab');
+
+    const outdirDescription = page.getByText('The output directory for workflow results.');
+    await expect(outdirDescription).not.toBeVisible();
+
+    await page.getByRole('textbox', { name: 'Output directory' }).focus();
+    await expect(outdirDescription).toBeVisible();
+
+    await page.getByRole('textbox', { name: 'Message' }).focus();
+    await expect(outdirDescription).not.toBeVisible();
+    await page.getByRole('textbox', { name: 'Message' }).blur();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+    // Boolean descriptions are not focusable, so description and help_text are
+    // combined into a single tooltip instead of showing two tooltips.
+    await page.locator('input[type="checkbox"]').first().hover();
+    const tooltip = page.getByRole('tooltip');
+    await expect(tooltip).toContainText('Print extra progress information.');
+    await expect(tooltip).toContainText('no-op in the test workflow');
+    await expect(tooltip).toHaveCount(1);
+  } finally {
+    await openAdvancedSettings();
+    await page.getByLabel('Always show parameter descriptions').check();
+  }
+});
+
 test('resource check — high resources banner', async ({ page }) => {
   const local_collections_path = path.resolve(path.join(__dirname, '..', 'test-data'));
   const docs_path = path.resolve(path.join(os.tmpdir(), 'GLACIER-docs-' + Date.now().toString()));

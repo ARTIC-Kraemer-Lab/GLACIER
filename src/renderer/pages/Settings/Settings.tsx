@@ -66,6 +66,7 @@ export default function SettingsPage({
   const [tabValue, setTabValue] = React.useState(0);
   const [permitParamOverride, setPermitParamOverride] = React.useState(false);
   const [rememberLastParams, setRememberLastParams] = React.useState(true);
+  const [alwaysShowDescriptions, setAlwaysShowDescriptions] = React.useState(true);
   const [debugDialogOpen, setDebugDialogOpen] = React.useState(false);
   const [debugSavedPath, setDebugSavedPath] = React.useState<string | null>(null);
   const configRef = useRef(customNextflowConfig);
@@ -136,6 +137,13 @@ export default function SettingsPage({
     setRememberLastParams(value);
     API.settingsSet(SettingsKey.RememberLastParams, value).then((result) => {
       if (!result.ok) recordSettingFailure(SettingsKey.RememberLastParams, result);
+    });
+  };
+
+  const handleAlwaysShowDescriptions = (value) => {
+    setAlwaysShowDescriptions(value);
+    API.settingsSet(SettingsKey.AlwaysShowDescriptions, value).then((result) => {
+      if (!result.ok) recordSettingFailure(SettingsKey.AlwaysShowDescriptions, result);
     });
   };
 
@@ -223,6 +231,9 @@ export default function SettingsPage({
     });
     API.settingsGet(SettingsKey.RememberLastParams).then((result) => {
       if (result.ok && result.data !== undefined) setRememberLastParams(result.data);
+    });
+    API.settingsGet(SettingsKey.AlwaysShowDescriptions).then((result) => {
+      if (result.ok && typeof result.data === 'boolean') setAlwaysShowDescriptions(result.data);
     });
   }, []);
 
@@ -496,6 +507,18 @@ export default function SettingsPage({
           />
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {t('settings.remember-last-params-desc')}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={alwaysShowDescriptions}
+                onChange={(_, checked) => handleAlwaysShowDescriptions(checked)}
+              />
+            }
+            label={t('settings.always-show-descriptions')}
+          />
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('settings.always-show-descriptions-desc')}
           </Typography>
           <Typography variant="body2" sx={{ mt: 2, mb: 1, color: 'text.secondary' }}>
             {t('settings.resource-limits-desc')}

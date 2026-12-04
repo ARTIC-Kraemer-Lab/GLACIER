@@ -120,6 +120,7 @@ export default function ParametersPage({
   const [resolvedWarnings, setResolvedWarnings] = useState<string[]>(configWarnings ?? []);
   const [entryName, setEntryName] = useState<string | null>(entry?.workflow ?? null);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [alwaysShowDescriptions, setAlwaysShowDescriptions] = useState(true);
   const [allProfiles, setAllProfiles] = useState<string[]>([]);
   const [defaultProfile, setDefaultProfile] = useState<string>('standard');
   const [tabSelected, setTabSelected] = React.useState(startOnParamsTab ? 2 : 0);
@@ -467,6 +468,12 @@ export default function ParametersPage({
     });
   }, [instance, startOnParamsTab]);
 
+  useEffect(() => {
+    API.settingsGet(SettingsKey.AlwaysShowDescriptions).then((result) => {
+      if (result.ok && typeof result.data === 'boolean') setAlwaysShowDescriptions(result.data);
+    });
+  }, []);
+
   const isEmpty = (obj) => {
     return Object.keys(obj).length === 0;
   };
@@ -475,10 +482,13 @@ export default function ParametersPage({
   // not handed to JsonForms on every render: during autosave/materialisation
   // a new UI schema could make the form re-initialise while the user is typing.
   const uischema = useMemo(() => {
-    const ui = buildUISchema(schema, { showHidden: showHiddenParams });
+    const ui = buildUISchema(schema, {
+      showHidden: showHiddenParams,
+      alwaysShowDescriptions
+    });
     (ui as any).options = { variant: 'stepper', showNavButtons: true };
     return ui;
-  }, [schema, showHiddenParams]);
+  }, [schema, showHiddenParams, alwaysShowDescriptions]);
 
   const computedErrors = useMemo(() => {
     if (!schema || isEmpty(schema)) return null;
@@ -697,6 +707,7 @@ export default function ParametersPage({
                   uischema={uischema}
                   data={params}
                   renderers={renderers}
+                  config={{ showUnfocusedDescription: alwaysShowDescriptions }}
                   onChange={({ data }) => {
                     commitFormChange(data);
                   }}
