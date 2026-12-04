@@ -64,7 +64,14 @@ function containersForWorkdir(workdir: string): any[] {
     return [];
   }
   if (ids.length === 0) return [];
-  const infos = JSON.parse(dockerCli(['inspect', ...ids]));
+  const infos: any[] = [];
+  for (const id of ids) {
+    try {
+      infos.push(...JSON.parse(dockerCli(['inspect', id])));
+    } catch {
+      // The container can disappear between `docker ps` and `docker inspect`.
+    }
+  }
   let resolved = workdir;
   try {
     resolved = fs.realpathSync(workdir);

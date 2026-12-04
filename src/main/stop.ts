@@ -126,12 +126,17 @@ async function discoverContainers(instancePath: string, all = false): Promise<Co
   try {
     const ids = await listContainerIds(all);
     const infos = await inspectContainers(ids);
-    const workDir = instanceWorkDir(instancePath);
+    const workDirs = [
+      instanceWorkDir(instancePath),
+      is_windows ? toPosixPath(path.join(instancePath, 'work')) : path.resolve(instancePath, 'work')
+    ];
     return infos
       .map(toContainerInfo)
       .filter(
         (container) =>
-          container.id && container.workingDir && isPathWithin(workDir, container.workingDir)
+          container.id &&
+          container.workingDir &&
+          workDirs.some((workDir) => isPathWithin(workDir, container.workingDir))
       )
       .filter((container) => all || container.running);
   } catch {
@@ -181,7 +186,7 @@ async function discoverLocalProcesses(instancePath: string): Promise<LocalProces
   const all = await listProcesses();
   const bases = [
     normalisePath(instancePosixPath(instancePath)),
-    normalisePath(path.resolve(instancePath))
+    normalisePath(is_windows ? toPosixPath(instancePath) : path.resolve(instancePath))
   ];
   const referencesBase = (command: string, base: string): boolean => {
     let index = command.indexOf(base);
@@ -477,16 +482,17 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
     for (const pid of wslPids) await wslSignal(String(pid));
 
     // The Windows cmd.exe/wsl.exe wrapper is outside the Linux process table.
-    // Close it after asking the Linux side to stop; force it only for force
-    // stop. The taskkill path also covers cases where WSL process discovery is
-    // unavailable.
-    for (const pid of hostPids) {
-      try {
-        const args = ['/PID', String(pid), '/T'];
-        if (mode === 'force') args.push('/F');
-        await execFileAsync('taskkill', args, { timeout: COMMAND_TIMEOUT_MS });
-      } catch (err: any) {
-        console.warn(`[stop] taskkill ${pid} failed`, err?.stderr ?? err?.message);
+    // Only force it once the Linux side has been asked to stop, so Nextflow
+    // gets a chance to clean up first.
+    if (mode === 'force') {
+      for (const pid of hostPids) {
+        try {
+          await execFileAsync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+            timeout: COMMAND_TIMEOUT_MS
+          });
+        } catch (err: any) {
+          console.warn(`[stop] taskkill ${pid} failed`, err?.stderr ?? err?.message);
+        }
       }
     }
     return;
