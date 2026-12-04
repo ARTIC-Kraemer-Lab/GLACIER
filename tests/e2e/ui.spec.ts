@@ -82,6 +82,10 @@ function containersForWorkdir(workdir: string): any[] {
   });
 }
 
+function activeContainersForWorkdir(workdir: string): any[] {
+  return containersForWorkdir(workdir).filter((info: any) => info?.State?.Running === true);
+}
+
 function processesForInstance(instancePath: string): string[] {
   const output =
     process.platform === 'win32'
@@ -398,7 +402,7 @@ test('cancel verifies container cleanup', async ({ page }, testInfo) => {
   );
 
   await expect
-    .poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
+    .poll(() => activeContainersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
     .toBeGreaterThan(0);
   await expect
     .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
@@ -455,7 +459,7 @@ test('wipe verifies container cleanup before deleting', async ({ page }, testInf
     'work'
   );
   await expect
-    .poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
+    .poll(() => activeContainersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
     .toBeGreaterThan(0);
 
   await page.click('#sidebar-instances-button');

@@ -260,8 +260,9 @@ export function summarizeCommand(command: string): string {
 
 function targetFromLocalProcess(proc: LocalProcess): StopTarget {
   const isNextflow = /nextflow/i.test(proc.command);
+  const location = is_windows ? 'wsl' : 'host';
   return newTarget(
-    `process:${proc.pid}`,
+    `process:${location}:${proc.pid}`,
     'process',
     isNextflow ? `Nextflow process ${proc.pid}` : `Process ${proc.pid}`,
     summarizeCommand(proc.command),
@@ -270,7 +271,7 @@ function targetFromLocalProcess(proc: LocalProcess): StopTarget {
       pid: proc.pid,
       pgid: proc.pgid,
       command: proc.command,
-      location: is_windows ? 'wsl' : 'host'
+      location
     }
   );
 }
@@ -280,7 +281,7 @@ export async function discoverStopTargets(
   descriptors: ProcessDescriptor[] = []
 ): Promise<StopTarget[]> {
   const targets: StopTarget[] = [];
-  const knownPids = new Set<number>();
+  const knownPids = new Set<string>();
 
   const containers = await discoverContainers(instancePath);
   for (const container of containers) {
@@ -297,10 +298,10 @@ export async function discoverStopTargets(
         }
       }
     } else if (descriptor.pid > 0 && isPidAlive(descriptor.pid)) {
-      knownPids.add(descriptor.pid);
+      knownPids.add(`host:${descriptor.pid}`);
       targets.push(
         newTarget(
-          `process:${descriptor.pid}`,
+          `process:host:${descriptor.pid}`,
           'process',
           `Nextflow process ${descriptor.pid}`,
           summarizeCommand(descriptor.cmd ?? ''),
@@ -318,9 +319,23 @@ export async function discoverStopTargets(
 
   const localProcesses = await discoverLocalProcesses(instancePath);
   for (const proc of localProcesses) {
-    if (knownPids.has(proc.pid)) continue;
-    knownPids.add(proc.pid);
+    const location = is_windows ? 'wsl' : 'host';
+    if (knownPids.has(`${location}:${proc.pid}`)) continue;
+    knownPids.add(`${location}:${proc.pid}`);
     targets.push(targetFromLocalProcess(proc));
+  }
+
+  if (is_windows) {
+    console.log(
+      '[stop] targets',
+      targets.map((target) => ({
+        kind: target.kind,
+        pid: target.pid,
+        pgid: target.pgid,
+        location: target.location,
+        detail: target.detail
+      }))
+    );
   }
 
   return targets;
@@ -375,7 +390,7 @@ async function updateTargets(
   }
 
   for (const proc of localProcesses) {
-    const id = `process:${proc.pid}`;
+    const id = `process:${is_windows ? 'wsl' : 'host'}:${proc.pid}`;
     if (seen.has(id)) continue;
     seen.add(id);
     targets.push(targetFromLocalProcess(proc));
@@ -383,7 +398,7 @@ async function updateTargets(
 
   for (const descriptor of descriptors) {
     if (descriptor.containerId || descriptor.pid <= 0) continue;
-    const id = `process:${descriptor.pid}`;
+    const id = `process:host:${descriptor.pid}`;
     if (seen.has(id)) continue;
     if (!isPidAlive(descriptor.pid)) continue;
     seen.add(id);
@@ -437,6 +452,7 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
   ];
 
   if (is_windows) {
+    console.log('[stop] windows signal plan', { mode, signal, wslPids, wslPgids, hostPids });
     const wslSignal = async (value: string) => {
       try {
         await execFileAsync(
@@ -453,8 +469,8 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
           ],
           { timeout: COMMAND_TIMEOUT_MS }
         );
-      } catch {
-        /* already gone */
+      } catch (err: any) {
+        console.warn(`[stop] wsl kill -${signal} ${value} failed`, err?.stderr ?? err?.message);
       }
     };
     for (const pgid of wslPgids) await wslSignal(`-${pgid}`);
@@ -469,8 +485,8 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
         const args = ['/PID', String(pid), '/T'];
         if (mode === 'force') args.push('/F');
         await execFileAsync('taskkill', args, { timeout: COMMAND_TIMEOUT_MS });
-      } catch {
-        /* already gone */
+      } catch (err: any) {
+        console.warn(`[stop] taskkill ${pid} failed`, err?.stderr ?? err?.message);
       }
     }
     return;
