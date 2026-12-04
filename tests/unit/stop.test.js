@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isPathWithin, parsePsOutput, toPosixPath } from '../../src/main/stop.js';
+import { isPathWithin, parsePsOutput, summarizeCommand, toPosixPath } from '../../src/main/stop.js';
 
 describe('stop helpers', () => {
   it('parses ps output including commands with spaces and skips zombies', () => {
@@ -33,5 +33,18 @@ describe('stop helpers', () => {
       '/mnt/c/Users/me/Documents/GLACIER'
     );
     expect(toPosixPath('d:/data/work')).toBe('/mnt/d/data/work');
+  });
+
+  it('summarises long process commands', () => {
+    expect(
+      summarizeCommand(
+        '/usr/bin/java -jar /app/nextflow.jar run /workflow -name brave-lion-mx8x0uy2'
+      )
+    ).toBe('Nextflow run brave-lion-mx8x0uy2');
+    expect(summarizeCommand('/bin/bash -ue .command.run')).toBe('Nextflow task wrapper');
+    expect(summarizeCommand('docker run -i --cpu-shares 1024 ubuntu')).toBe(
+      'Docker task container'
+    );
+    expect(summarizeCommand('x'.repeat(150))).toHaveLength(100);
   });
 });

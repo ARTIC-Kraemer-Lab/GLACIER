@@ -11,6 +11,8 @@ export interface StopTarget {
   kind: StopTargetKind;
   label: string;
   detail?: string;
+  /** Full command line for process targets, collapsed by the UI by default */
+  command?: string;
   state: StopTargetState;
   pid?: number;
   pgid?: number;

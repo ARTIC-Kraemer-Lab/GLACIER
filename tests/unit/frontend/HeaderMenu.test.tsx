@@ -28,7 +28,8 @@ const target = {
   id: 'process:123',
   kind: 'process',
   label: 'Nextflow process 123',
-  detail: 'java -jar nextflow.jar',
+  detail: 'Nextflow run brave-lion',
+  command: '/usr/bin/java -jar nextflow.jar run /workflow -name brave-lion',
   state: 'running',
   pid: 123
 };
@@ -109,7 +110,8 @@ beforeEach(() => {
       ...reviewStatus,
       id: 'stop-1',
       phase: 'completed',
-      completedAt: new Date().toISOString()
+      completedAt: new Date().toISOString(),
+      targets: [{ ...target, state: 'stopped', stoppedAt: new Date().toISOString() }]
     }
   });
   api.runWorkflow.mockResolvedValue({ ok: true, data: {} });
@@ -132,7 +134,21 @@ describe('HeaderMenu — cancel dialog', () => {
 
     expect(await screen.findByText('monitor.cancel.review')).toBeInTheDocument();
     expect(screen.getByText('Nextflow process 123')).toBeInTheDocument();
+    expect(screen.getByTestId('cancel-target-running')).toBeInTheDocument();
     expect(api.startWorkflowStop).not.toHaveBeenCalled();
+
+    // Full commands are collapsed behind a disclosure by default.
+    expect(
+      screen.queryByText('/usr/bin/java -jar nextflow.jar run /workflow -name brave-lion')
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.show-command' }));
+    expect(
+      screen.getByText('/usr/bin/java -jar nextflow.jar run /workflow -name brave-lion')
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.hide-command' }));
+    expect(
+      screen.queryByText('/usr/bin/java -jar nextflow.jar run /workflow -name brave-lion')
+    ).not.toBeInTheDocument();
   });
 
   it('starts a stop operation and refreshes when it completes', async () => {
@@ -147,7 +163,31 @@ describe('HeaderMenu — cancel dialog', () => {
       expect(api.startWorkflowStop).toHaveBeenCalledWith(runningInstance, 'graceful')
     );
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('cancel-target-stopped')).toBeInTheDocument());
     expect(logMessage).toHaveBeenCalledWith('monitor.cancel.completed', 'success');
+  });
+
+  it('keeps the dialog open while the stop is in progress', async () => {
+    api.queryWorkflowStopStatus.mockResolvedValue({
+      ok: true,
+      data: {
+        ...reviewStatus,
+        id: 'stop-1',
+        phase: 'stopping',
+        targets: [{ ...target, state: 'stopping' }]
+      }
+    });
+    const { onRefresh } = renderMenu();
+
+    await clickMenuItem('monitor.execution.cancel');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.stop' }));
+    });
+
+    await waitFor(() => expect(screen.getByTestId('cancel-target-stopping')).toBeInTheDocument());
+    expect(screen.getByText('monitor.cancel.stopping')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(onRefresh).not.toHaveBeenCalled();
   });
 
   it('offers force stop when the graceful operation is unconfirmed', async () => {

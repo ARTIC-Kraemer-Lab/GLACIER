@@ -243,15 +243,32 @@ function targetFromContainer(container: ContainerInfo): StopTarget {
   );
 }
 
+export function summarizeCommand(command: string): string {
+  if (!command) return '';
+  if (/nextflow\.jar|(^|\s)nextflow\s/.test(command)) {
+    const name = command.match(/-name\s+(\S+)/);
+    return name ? `Nextflow run ${name[1]}` : 'Nextflow process';
+  }
+  if (command.includes('.command.run')) return 'Nextflow task wrapper';
+  if (/docker run/.test(command)) return 'Docker task container';
+  const trimmed = command.trim();
+  return trimmed.length > 100 ? `${trimmed.slice(0, 97)}...` : trimmed;
+}
+
 function targetFromLocalProcess(proc: LocalProcess): StopTarget {
   const isNextflow = /nextflow/i.test(proc.command);
   return newTarget(
     `process:${proc.pid}`,
     'process',
     isNextflow ? `Nextflow process ${proc.pid}` : `Process ${proc.pid}`,
-    proc.command.length > 160 ? `${proc.command.slice(0, 157)}...` : proc.command,
+    summarizeCommand(proc.command),
     'running',
-    { pid: proc.pid, pgid: proc.pgid, location: is_windows ? 'wsl' : 'host' }
+    {
+      pid: proc.pid,
+      pgid: proc.pgid,
+      command: proc.command,
+      location: is_windows ? 'wsl' : 'host'
+    }
   );
 }
 
@@ -283,11 +300,12 @@ export async function discoverStopTargets(
           `process:${descriptor.pid}`,
           'process',
           `Nextflow process ${descriptor.pid}`,
-          descriptor.cmd ?? '',
+          summarizeCommand(descriptor.cmd ?? ''),
           'running',
           {
             pid: descriptor.pid,
             pgid: is_windows ? undefined : descriptor.pid,
+            command: descriptor.cmd,
             location: 'host'
           }
         )
@@ -371,11 +389,12 @@ async function updateTargets(
         id,
         'process',
         `Nextflow process ${descriptor.pid}`,
-        descriptor.cmd ?? '',
+        summarizeCommand(descriptor.cmd ?? ''),
         'running',
         {
           pid: descriptor.pid,
           pgid: is_windows ? undefined : descriptor.pid,
+          command: descriptor.cmd,
           location: 'host'
         }
       )

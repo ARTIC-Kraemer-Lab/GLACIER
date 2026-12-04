@@ -290,12 +290,14 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
   const cancelDialog = page.getByRole('dialog');
   await expect(cancelDialog).toBeVisible();
   await expect(cancelDialog.getByText(/Nextflow process \d+/)).toBeVisible();
+  await expect(cancelDialog.getByTestId('cancel-target-running').first()).toBeVisible();
   await page.click('#cancel-stop-button');
 
   // Only verified stops are reported as cancelled.
   await expect(
     cancelDialog.getByText('All linked processes and containers have stopped.')
   ).toBeVisible({ timeout: TIMEOUT_60s });
+  await expect(cancelDialog.getByTestId('cancel-target-stopped').first()).toBeVisible();
   await page.click('#cancel-close-button');
 
   // A cancelled run must not be reported as failed
@@ -354,11 +356,13 @@ test('cancel verifies container cleanup', async ({ page }, testInfo) => {
 
   const cancelDialog = page.getByRole('dialog');
   await expect(cancelDialog.getByText(/Container /)).toBeVisible({ timeout: TIMEOUT_30s });
+  await expect(cancelDialog.getByTestId('cancel-target-running').first()).toBeVisible();
   await page.click('#cancel-stop-button');
 
   await expect(
     cancelDialog.getByText('All linked processes and containers have stopped.')
   ).toBeVisible({ timeout: TIMEOUT_CANCEL_TEST });
+  await expect(cancelDialog.getByTestId('cancel-target-stopped').first()).toBeVisible();
   await page.click('#cancel-close-button');
 
   await expect(page.locator('#workflow-status-chip')).toHaveText('Cancelled', {

@@ -10,8 +10,12 @@ import {
   DialogTitle,
   Typography
 } from '@mui/material';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import ExpandLess from '@mui/icons-material/ExpandLess';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import HourglassEmptyIcon from '@mui/icons-material/HourglassEmpty';
+import PlayCircleIcon from '@mui/icons-material/PlayCircle';
+import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import { API } from '../../services/api.js';
 import { useTranslation } from 'react-i18next';
 import { StopStatus, StopTarget } from '../../../types/stop.js';
@@ -35,36 +39,93 @@ function elapsed(from?: string, to?: string): string {
 
 function TargetRow({ target }: { target: StopTarget }) {
   const { t } = useTranslation();
-  const running = target.state === 'running' || target.state === 'stopping';
+  const [expanded, setExpanded] = React.useState(false);
+  const running = target.state === 'running';
+  const stopping = target.state === 'stopping';
   const failed = target.state === 'failed';
+  const canExpand = Boolean(target.command && target.command !== target.detail);
+
   return (
     <Box
       data-testid={`cancel-target-${target.id}`}
       sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, py: 0.75 }}
     >
       {failed ? (
-        <ErrorOutlineIcon color="error" fontSize="small" />
+        <ErrorOutlineIcon
+          data-testid="cancel-target-failed"
+          color="error"
+          fontSize="small"
+          sx={{ mt: '2px' }}
+        />
       ) : running ? (
-        <CircularProgress size={16} sx={{ mt: '2px' }} />
+        <PlayCircleIcon
+          data-testid="cancel-target-running"
+          color="info"
+          fontSize="small"
+          sx={{ mt: '2px' }}
+        />
+      ) : stopping ? (
+        <HourglassEmptyIcon
+          data-testid="cancel-target-stopping"
+          color="disabled"
+          fontSize="small"
+          sx={{ mt: '2px' }}
+        />
       ) : (
-        <CheckCircleIcon color="success" fontSize="small" />
+        <StopCircleOutlinedIcon
+          data-testid="cancel-target-stopped"
+          color="warning"
+          fontSize="small"
+          sx={{ mt: '2px' }}
+        />
       )}
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography variant="body2">{target.label}</Typography>
         <Typography
           variant="caption"
           color="text.secondary"
-          sx={{ display: 'block', wordBreak: 'break-word' }}
+          sx={{ display: 'block', overflowWrap: 'anywhere' }}
         >
           {target.detail}
         </Typography>
+        {canExpand && (
+          <>
+            <Button
+              size="small"
+              onClick={() => setExpanded((value) => !value)}
+              endIcon={expanded ? <ExpandLess /> : <ExpandMore />}
+              sx={{ p: 0, mt: 0.25, minWidth: 0, textTransform: 'none' }}
+            >
+              {expanded ? t('monitor.cancel.hide-command') : t('monitor.cancel.show-command')}
+            </Button>
+            {expanded && (
+              <Box
+                component="pre"
+                sx={{
+                  m: 0,
+                  mt: 0.5,
+                  p: 0.75,
+                  borderRadius: 1,
+                  bgcolor: 'action.hover',
+                  fontSize: 11,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-all'
+                }}
+              >
+                {target.command}
+              </Box>
+            )}
+          </>
+        )}
       </Box>
       <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
         {target.state === 'stopped'
           ? `${t('monitor.cancel.stopped')} ${elapsed(target.startedAt, target.stoppedAt)}`
           : failed
             ? t('monitor.cancel.failed')
-            : `${t('monitor.cancel.running')} ${elapsed(target.startedAt)}`}
+            : stopping
+              ? t('monitor.cancel.stopping-target')
+              : `${t('monitor.cancel.running')} ${elapsed(target.startedAt)}`}
       </Typography>
     </Box>
   );
@@ -197,12 +258,13 @@ export default function CancelWorkflowDialog({
         )}
       </DialogContent>
       <DialogActions>
-        <Button id="cancel-close-button" onClick={onClose} disabled={isBusy}>
+        <Button id="cancel-close-button" type="button" onClick={onClose} disabled={isBusy}>
           {t('common.close')}
         </Button>
         {status?.phase === 'reviewing' && (
           <Button
             id="cancel-stop-button"
+            type="button"
             variant="contained"
             disabled={loading || !hasTargets}
             onClick={() => startStop('graceful')}
@@ -213,6 +275,7 @@ export default function CancelWorkflowDialog({
         {failed && (
           <Button
             id="cancel-force-button"
+            type="button"
             variant="contained"
             color="error"
             disabled={loading}
