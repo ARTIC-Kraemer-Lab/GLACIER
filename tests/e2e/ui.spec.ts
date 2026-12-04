@@ -314,11 +314,16 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
 
   const instanceName = await page.getByTestId('instance-name').textContent();
   expect(instanceName).toBeTruthy();
+  const instancePath = path.join(docsPath, 'instances', 'glacier', 'sleep@main', instanceName!);
 
   // The ProcessTracker tree shows SLEEPER once Nextflow has started the pipeline
   await expect(page.getByText('SLEEPER', { exact: true }).first()).toBeVisible({
     timeout: TIMEOUT_60s
   });
+  // Confirm the host/WSL process scan used by cancellation can see the run.
+  await expect
+    .poll(() => processesForInstance(instancePath).length, { timeout: TIMEOUT_60s })
+    .toBeGreaterThan(0);
 
   await page.click('#execution-actions-button');
   await page.click('#execution-cancel');
@@ -343,7 +348,6 @@ test('cancel a running workflow marks it cancelled', async ({ page }, testInfo) 
   });
   await expect(page.getByText('Failed', { exact: true })).toHaveCount(0);
 
-  const instancePath = path.join(docsPath, 'instances', 'glacier', 'sleep@main', instanceName!);
   await expect
     .poll(() => processesForInstance(instancePath).length, { timeout: TIMEOUT_60s })
     .toBe(0);
@@ -395,6 +399,9 @@ test('cancel verifies container cleanup', async ({ page }, testInfo) => {
 
   await expect
     .poll(() => containersForWorkdir(workdir).length, { timeout: TIMEOUT_60s })
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => processesForInstance(path.dirname(workdir)).length, { timeout: TIMEOUT_60s })
     .toBeGreaterThan(0);
 
   await page.click('#execution-actions-button');

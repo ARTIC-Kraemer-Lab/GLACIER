@@ -157,6 +157,7 @@ export function parsePsOutput(stdout: string): LocalProcess[] {
 }
 
 async function listProcesses(): Promise<LocalProcess[]> {
+  const normaliseOutput = (stdout: string) => stdout.replace(/^\uFEFF/, '').replace(/\0/g, '');
   try {
     if (is_windows) {
       const { stdout } = await execFileAsync(
@@ -164,13 +165,13 @@ async function listProcesses(): Promise<LocalProcess[]> {
         ['-d', WSL_DISTRO, '--', 'ps', '-eo', 'pid=,pgid=,stat=,args='],
         { timeout: COMMAND_TIMEOUT_MS, maxBuffer: 20 * 1024 * 1024 }
       );
-      return parsePsOutput(stdout);
+      return parsePsOutput(normaliseOutput(stdout));
     }
     const { stdout } = await execFileAsync('ps', ['-axo', 'pid=,pgid=,stat=,command='], {
       timeout: COMMAND_TIMEOUT_MS,
       maxBuffer: 20 * 1024 * 1024
     });
-    return parsePsOutput(stdout);
+    return parsePsOutput(normaliseOutput(stdout));
   } catch {
     return [];
   }
@@ -460,17 +461,16 @@ async function stopLocalProcesses(targets: StopTarget[], mode: StopMode): Promis
     for (const pid of wslPids) await wslSignal(String(pid));
 
     // The Windows cmd.exe/wsl.exe wrapper is outside the Linux process table.
-    // Only force it once the Linux side has been asked to stop, so Nextflow
-    // gets a chance to clean up first.
-    if (mode === 'force') {
-      for (const pid of hostPids) {
-        try {
-          await execFileAsync('taskkill', ['/PID', String(pid), '/T', '/F'], {
-            timeout: COMMAND_TIMEOUT_MS
-          });
-        } catch {
-          /* already gone */
-        }
+    // Close it after asking the Linux side to stop; force it only for force
+    // stop. The taskkill path also covers cases where WSL process discovery is
+    // unavailable.
+    for (const pid of hostPids) {
+      try {
+        const args = ['/PID', String(pid), '/T'];
+        if (mode === 'force') args.push('/F');
+        await execFileAsync('taskkill', args, { timeout: COMMAND_TIMEOUT_MS });
+      } catch {
+        /* already gone */
       }
     }
     return;
