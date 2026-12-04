@@ -143,6 +143,7 @@ export default function CancelWorkflowDialog({
   const [stopId, setStopId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [confirmForceOpen, setConfirmForceOpen] = React.useState(false);
   const refreshRef = React.useRef(onRefresh);
   refreshRef.current = onRefresh;
   const instanceRef = React.useRef(instance);
@@ -220,78 +221,121 @@ export default function CancelWorkflowDialog({
     }
     onClose();
   };
-
   return (
-    <Dialog open={open} onClose={closeDialog} maxWidth="sm" fullWidth data-testid="cancel-dialog">
-      <DialogTitle>{t('monitor.cancel.title', { name: instance.name })}</DialogTitle>
-      <DialogContent dividers sx={{ minHeight: 220 }}>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {status?.phase === 'reviewing'
-            ? t('monitor.cancel.review')
-            : status?.phase === 'completed'
-              ? t('monitor.cancel.completed')
-              : failed
-                ? (status?.message ?? t('monitor.cancel.unconfirmed'))
-                : t('monitor.cancel.stopping')}
-        </Typography>
+    <>
+      <Dialog open={open} onClose={closeDialog} maxWidth="sm" fullWidth data-testid="cancel-dialog">
+        <DialogTitle>{t('monitor.cancel.title', { name: instance.name })}</DialogTitle>
+        <DialogContent dividers sx={{ minHeight: 220 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {status?.phase === 'reviewing'
+              ? t('monitor.cancel.review')
+              : status?.phase === 'completed'
+                ? t('monitor.cancel.completed')
+                : failed
+                  ? (status?.message ?? t('monitor.cancel.unconfirmed'))
+                  : t('monitor.cancel.stopping')}
+          </Typography>
 
-        {loading && (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2 }}>
-            <CircularProgress size={18} />
-            <Typography variant="body2">{t('monitor.cancel.identifying')}</Typography>
-          </Box>
-        )}
+          {loading && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2 }}>
+              <CircularProgress size={18} />
+              <Typography variant="body2">{t('monitor.cancel.identifying')}</Typography>
+            </Box>
+          )}
 
-        {!loading && !hasTargets && status?.phase === 'reviewing' && (
-          <Alert severity="info" sx={{ mt: 1 }}>
-            {t('monitor.cancel.none')}
-          </Alert>
-        )}
+          {!loading && !hasTargets && status?.phase === 'reviewing' && (
+            <Alert severity="info" sx={{ mt: 1 }}>
+              {t('monitor.cancel.none')}
+            </Alert>
+          )}
 
-        {error && (
-          <Alert severity="error" sx={{ mt: 1 }}>
-            {error}
-          </Alert>
-        )}
+          {error && (
+            <Alert severity="error" sx={{ mt: 1 }}>
+              {error}
+            </Alert>
+          )}
 
-        {status?.targets?.map((target) => (
-          <TargetRow key={target.id} target={target} />
-        ))}
+          {status?.targets?.map((target) => (
+            <TargetRow key={target.id} target={target} />
+          ))}
 
-        {status?.phase === 'failed' && (
-          <Alert severity="warning" sx={{ mt: 1 }}>
-            {t('monitor.cancel.force-hint')}
-          </Alert>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button id="cancel-close-button" type="button" onClick={closeDialog}>
-          {t('common.close')}
-        </Button>
-        {status?.phase === 'reviewing' && (
-          <Button
-            id="cancel-stop-button"
-            type="button"
-            variant="contained"
-            disabled={loading || !hasTargets}
-            onClick={() => startStop('graceful')}
-          >
-            {t('monitor.cancel.stop')}
+          {status?.phase === 'failed' && (
+            <Alert severity="warning" sx={{ mt: 1 }}>
+              {t('monitor.cancel.force-hint')}
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button id="cancel-close-button" type="button" onClick={closeDialog}>
+            {t('common.close')}
           </Button>
-        )}
-        {failed && (
+          {status?.phase === 'reviewing' && (
+            <>
+              <Button
+                id="cancel-force-review-button"
+                type="button"
+                variant="outlined"
+                color="error"
+                disabled={loading || !hasTargets}
+                onClick={() => setConfirmForceOpen(true)}
+              >
+                {t('monitor.cancel.force')}
+              </Button>
+              <Button
+                id="cancel-stop-button"
+                type="button"
+                variant="contained"
+                disabled={loading || !hasTargets}
+                onClick={() => startStop('graceful')}
+              >
+                {t('monitor.cancel.stop')}
+              </Button>
+            </>
+          )}
+          {failed && (
+            <Button
+              id="cancel-force-button"
+              type="button"
+              variant="contained"
+              color="error"
+              disabled={loading}
+              onClick={() => setConfirmForceOpen(true)}
+            >
+              {t('monitor.cancel.force')}
+            </Button>
+          )}
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={confirmForceOpen}
+        onClose={() => setConfirmForceOpen(false)}
+        maxWidth="xs"
+        fullWidth
+        data-testid="cancel-force-confirm"
+      >
+        <DialogTitle>{t('monitor.cancel.force-title')}</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">{t('monitor.cancel.force-confirm')}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button type="button" onClick={() => setConfirmForceOpen(false)}>
+            {t('common.cancel')}
+          </Button>
           <Button
-            id="cancel-force-button"
+            id="cancel-force-confirm-button"
             type="button"
             variant="contained"
             color="error"
-            disabled={loading}
-            onClick={() => startStop('force')}
+            onClick={() => {
+              setConfirmForceOpen(false);
+              void startStop('force');
+            }}
           >
             {t('monitor.cancel.force')}
           </Button>
-        )}
-      </DialogActions>
-    </Dialog>
+        </DialogActions>
+      </Dialog>
+    </>
   );
 }

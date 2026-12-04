@@ -272,6 +272,8 @@
       "completed": "All linked processes and containers have stopped.",
       "unconfirmed": "Stop could not be confirmed.",
       "force-hint": "Some targets did not stop. Force stop terminates them and removes their containers.",
+      "force-title": "Force stop this run?",
+      "force-confirm": "Force stop terminates the remaining processes and removes their containers immediately. The run will not be allowed to clean up.",
       "closed-running": "The stop continues in the background.",
       "stop": "Stop run",
       "force": "Force stop"

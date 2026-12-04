@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import HeaderMenu from '../../../src/renderer/pages/Monitor/HeaderMenu';
 
 const api = vi.hoisted(() => ({
@@ -250,8 +250,27 @@ describe('HeaderMenu — cancel dialog', () => {
     await act(async () => {
       fireEvent.click(force);
     });
+    const forceConfirm = await screen.findByText('monitor.cancel.force-title');
+    const forceDialog = forceConfirm.closest('[role="dialog"]') as HTMLElement;
+    await act(async () => {
+      fireEvent.click(within(forceDialog).getByRole('button', { name: 'monitor.cancel.force' }));
+    });
     await waitFor(() =>
       expect(api.startWorkflowStop).toHaveBeenLastCalledWith(runningInstance, 'force')
+    );
+  });
+
+  it('offers force stop from the review step with confirmation', async () => {
+    renderMenu();
+
+    await clickMenuItem('monitor.execution.cancel');
+    fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.force' }));
+    const title = await screen.findByText('monitor.cancel.force-title');
+    const confirmDialog = title.closest('[role="dialog"]') as HTMLElement;
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'monitor.cancel.force' }));
+
+    await waitFor(() =>
+      expect(api.startWorkflowStop).toHaveBeenCalledWith(runningInstance, 'force')
     );
   });
 
