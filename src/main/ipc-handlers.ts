@@ -109,6 +109,18 @@ export function registerIpcHandlers(resourceRoot?: string) {
     return call(collection.getWorkflowInstanceConfig.bind(collection), instance);
   });
 
+  ipcMain.handle('inspect-workflow-targets', async (event, instance: any) => {
+    return call(collection.inspectWorkflowTargets.bind(collection), instance);
+  });
+
+  ipcMain.handle('start-workflow-stop', async (event, instance: any, mode: any) => {
+    return call(collection.startWorkflowStop.bind(collection), instance, mode);
+  });
+
+  ipcMain.handle('query-workflow-stop-status', async (event, stopId: string) => {
+    return call(collection.queryWorkflowStopStatus.bind(collection), stopId);
+  });
+
   ipcMain.handle('cancel-workflow-instance', async (event, instance: any) => {
     return call(collection.cancelWorkflowInstance.bind(collection), instance);
   });

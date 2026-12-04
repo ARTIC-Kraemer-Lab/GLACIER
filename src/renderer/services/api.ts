@@ -109,6 +109,9 @@ const electronAPI = isElectron
       getWorkflowSchema: (repoPath) => window.electronAPI.getWorkflowSchema(repoPath),
       getWorkflowInstanceConfig: (instance) =>
         window.electronAPI.getWorkflowInstanceConfig(instance),
+      inspectWorkflowTargets: (instance) => window.electronAPI.inspectWorkflowTargets(instance),
+      startWorkflowStop: (instance, mode) => window.electronAPI.startWorkflowStop(instance, mode),
+      queryWorkflowStopStatus: (stopId) => window.electronAPI.queryWorkflowStopStatus(stopId),
       getInstallableReposList: () => window.electronAPI.getInstallableReposList(),
       addInstallableRepo: (repoUrl) => window.electronAPI.addInstallableRepo(repoUrl),
       getWorkflowInformation: (instance) => window.electronAPI.getWorkflowInformation(instance),
@@ -305,6 +308,12 @@ const httpAPI = {
     httpDispatch('/api/get-workflow-schema', 'POST', { repoPath }),
   getWorkflowInstanceConfig: async (instance) =>
     httpDispatch('/api/get-workflow-instance-config', 'POST', { instance }),
+  inspectWorkflowTargets: async (instance) =>
+    httpDispatch('/api/inspect-workflow-targets', 'POST', { instance }),
+  startWorkflowStop: async (instance, mode) =>
+    httpDispatch('/api/start-workflow-stop', 'POST', { instance, mode }),
+  queryWorkflowStopStatus: async (stopId) =>
+    httpDispatch('/api/query-workflow-stop-status', 'POST', { stopId }),
   getInstallableReposList: async () => httpDispatch('/api/get-installable-repos-list', 'POST', {}),
   addInstallableRepo: async (repoUrl) =>
     httpDispatch('/api/add-installable-repo', 'POST', { repoUrl }),

@@ -15,19 +15,16 @@ import { API } from '../../services/api.js';
 import { WorkflowStatus } from '../../../types/types.js';
 import { useTranslation } from 'react-i18next';
 import CollectDebugDialog from '../../components/CollectDebugDialog.js';
+import CancelWorkflowDialog from './CancelWorkflowDialog.js';
 
-type ExecutionAction = 'cancel' | 'force-cancel' | 'resume' | 'restart';
+type ExecutionAction = 'resume' | 'restart';
 
 const ACTION_LABEL: Record<ExecutionAction, string> = {
-  cancel: 'monitor.execution.cancel',
-  'force-cancel': 'monitor.execution.force-cancel',
   resume: 'monitor.execution.resume',
   restart: 'monitor.execution.restart'
 };
 
 const ACTION_CONFIRM: Record<ExecutionAction, string> = {
-  cancel: 'monitor.execution.cancel-confirm',
-  'force-cancel': 'monitor.execution.force-cancel-confirm',
   resume: 'monitor.execution.resume-confirm',
   restart: 'monitor.execution.restart-confirm'
 };
@@ -35,9 +32,6 @@ const ACTION_CONFIRM: Record<ExecutionAction, string> = {
 export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh }) {
   const { t } = useTranslation();
   const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
-  // Set when a graceful cancel did not stop the run; the menu entry then offers
-  // the force cancel fallback instead.
-  const [stopFailed, setStopFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   // Execution action awaiting confirmation in the in-app dialog. A native
   // window.confirm cannot be driven reliably by automation on every platform.
@@ -46,13 +40,14 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
   // from the menu into the dialog.
   const [queuedAction, setQueuedAction] = React.useState<ExecutionAction | null>(null);
   const [debugDialogOpen, setDebugDialogOpen] = React.useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = React.useState(false);
 
   React.useEffect(() => {
-    setStopFailed(false);
     setBusy(false);
     setPendingAction(null);
     setQueuedAction(null);
     setDebugDialogOpen(false);
+    setCancelDialogOpen(false);
   }, [instance.id]);
 
   const handleExecutionActionsMenuClose = () => {
@@ -80,66 +75,50 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
     setPendingAction(null);
   };
 
-  const performExecutionCancel = async () => {
-    logMessage(`${t('monitor.execution.cancelling')}: ${instance.id}.`);
-    setBusy(true);
-    try {
-      const result = await API.cancelWorkflowInstance(instance);
-      if (!result.ok) {
-        logMessage(`Cancel failed: ${result.error.message}`);
-        setStopFailed(true);
-        return;
-      }
-      if (result.data?.stopped === false) {
-        setStopFailed(true);
-        logMessage(t('monitor.execution.cancel-unconfirmed'));
-        return;
-      }
-      setStopFailed(false);
-      if (onRefresh) onRefresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const performExecutionForceCancel = async () => {
-    logMessage(`${t('monitor.execution.force-cancelling')}: ${instance.id}.`);
-    setBusy(true);
-    try {
-      const result = await API.killWorkflowInstance(instance);
-      if (!result.ok) {
-        logMessage(`Force cancel failed: ${result.error.message}`);
-        return;
-      }
-      setStopFailed(false);
-      if (onRefresh) onRefresh();
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const performExecutionResume = async () => {
     const result = await API.runWorkflow(instance, {}, { resume: true });
     if (!result.ok) {
       logMessage(`Resume failed: ${result.error.message}`);
       return;
     }
-    setStopFailed(false);
     logMessage(`${t('monitor.execution.resuming')}: ${instance.id}.`);
     if (onRefresh) onRefresh();
   };
 
+  const stopWithVerification = async (mode: 'graceful' | 'force'): Promise<boolean> => {
+    const started = await API.startWorkflowStop(instance, mode);
+    if (!started.ok) {
+      logMessage(`Stop failed: ${started.error.message}`);
+      return false;
+    }
+    const stopId = started.data.id;
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const status = await API.queryWorkflowStopStatus(stopId);
+      if (!status.ok || !status.data) {
+        logMessage(`Stop status failed: ${status.ok ? 'not found' : status.error.message}`);
+        return false;
+      }
+      if (status.data.phase === 'completed') return true;
+      if (status.data.phase === 'failed') {
+        logMessage(status.data.message ?? t('monitor.execution.cancel-unconfirmed'));
+        return false;
+      }
+    }
+    logMessage(t('monitor.execution.cancel-unconfirmed'));
+    return false;
+  };
+
   const performExecutionRestart = async () => {
     if (instance.status === WorkflowStatus.Running) {
-      const result = await API.cancelWorkflowInstance(instance);
-      if (!result.ok || result.data?.stopped === false) {
-        setStopFailed(true);
+      const stopped = await stopWithVerification('graceful');
+      if (!stopped) {
         logMessage(t('monitor.execution.cancel-unconfirmed'));
         return;
       }
     }
     logMessage(`${t('monitor.execution.restarting')}: ${instance.id}.`);
-    setStopFailed(false);
     if (onRestart) onRestart(instance.id);
   };
 
@@ -148,12 +127,6 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
     if (!action) return;
     setPendingAction(null);
     switch (action) {
-      case 'cancel':
-        performExecutionCancel();
-        break;
-      case 'force-cancel':
-        performExecutionForceCancel();
-        break;
       case 'resume':
         performExecutionResume();
         break;
@@ -192,24 +165,18 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
         disableRestoreFocus
         slotProps={{ transition: { onExited: handleExecutionActionsMenuExited } }}
       >
-        {instance.status === WorkflowStatus.Running &&
-          (stopFailed ? (
-            <MenuItem
-              id="execution-force-cancel"
-              disabled={busy}
-              onClick={() => requestExecutionAction('force-cancel')}
-            >
-              {t('monitor.execution.force-cancel')}
-            </MenuItem>
-          ) : (
-            <MenuItem
-              id="execution-cancel"
-              disabled={busy}
-              onClick={() => requestExecutionAction('cancel')}
-            >
-              {t('monitor.execution.cancel')}
-            </MenuItem>
-          ))}
+        {instance.status === WorkflowStatus.Running && (
+          <MenuItem
+            id="execution-cancel"
+            disabled={busy}
+            onClick={() => {
+              handleExecutionActionsMenuClose();
+              setCancelDialogOpen(true);
+            }}
+          >
+            {t('monitor.execution.cancel')}
+          </MenuItem>
+        )}
         <MenuItem
           id="execution-resume"
           disabled={busy}
@@ -240,6 +207,14 @@ export default function HeaderMenu({ instance, logMessage, onRestart, onRefresh 
         open={debugDialogOpen}
         onClose={() => setDebugDialogOpen(false)}
         instance={instance}
+        logMessage={logMessage}
+      />
+
+      <CancelWorkflowDialog
+        open={cancelDialogOpen}
+        instance={instance}
+        onClose={() => setCancelDialogOpen(false)}
+        onRefresh={onRefresh ?? (() => {})}
         logMessage={logMessage}
       />
 

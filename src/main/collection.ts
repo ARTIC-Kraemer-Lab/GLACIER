@@ -48,6 +48,8 @@ import {
   extractSchemaDefaults,
   loadCatalogueConfig
 } from './catalogue-config.js';
+import { StopManager } from './stop.js';
+import { StopMode, StopStatus } from '../types/stop.js';
 import {
   CatalogueConfigFile,
   CatalogueEntryRef,
@@ -480,6 +482,7 @@ export class Collection {
   catalogueParseErrors: CatalogueParseError[] = [];
   workflows: Workflow[] = [];
   workflow_instances: WorkflowInstance[] = [];
+  private stopManager = new StopManager();
 
   installable_repos: IRepoVersions[] = [];
 
@@ -1854,6 +1857,69 @@ export class Collection {
     };
   }
 
+  /** Discover the processes and containers linked to an instance without stopping them. */
+  async inspectWorkflowTargets(instance: IWorkflowInstance): Promise<StopStatus> {
+    const local_instance = this.workflow_instances.find((inst) => inst.id === instance.id);
+    if (!local_instance) {
+      throw new Error(`Instance ${instance.id} not found in collection.`);
+    }
+    return this.stopManager.inspect(
+      local_instance.id,
+      local_instance.path,
+      local_instance.processes
+    );
+  }
+
+  /** Start a stop operation and return immediately; poll queryWorkflowStopStatus for progress. */
+  async startWorkflowStop(
+    instance: IWorkflowInstance,
+    mode: StopMode = 'graceful'
+  ): Promise<StopStatus> {
+    const local_instance = this.workflow_instances.find((inst) => inst.id === instance.id);
+    if (!local_instance) {
+      throw new Error(`Instance ${instance.id} not found in collection.`);
+    }
+    return this.stopManager.start(
+      local_instance.id,
+      local_instance.path,
+      local_instance.processes,
+      mode,
+      (stopped) => {
+        if (stopped) {
+          local_instance.processes = [];
+          this.recordRunWorkflow(local_instance, WorkflowStatus.Cancelled);
+        }
+      }
+    );
+  }
+
+  async queryWorkflowStopStatus(stopId: string): Promise<StopStatus | null> {
+    return this.stopManager.query(stopId);
+  }
+
+  /** Wait for a stop operation to finish (used by wipe/delete and legacy API calls). */
+  private async waitForWorkflowStop(stopId: string, timeoutMs: number): Promise<StopStatus | null> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const status = await this.queryWorkflowStopStatus(stopId);
+      if (status && (status.phase === 'completed' || status.phase === 'failed')) {
+        return status;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return this.queryWorkflowStopStatus(stopId);
+  }
+
+  private async stopInstanceAndWait(
+    instance: IWorkflowInstance,
+    mode: StopMode,
+    timeoutMs = 30_000
+  ): Promise<boolean> {
+    const status = await this.startWorkflowStop(instance, mode);
+    const finished = await this.waitForWorkflowStop(status.id, timeoutMs);
+    return finished?.phase === 'completed';
+  }
+
   async updateWorkflowInstanceStatus(instance: IWorkflowInstance): Promise<string> {
     // Run nextflow log and get last status
     // Find Instance
@@ -2159,9 +2225,13 @@ export class Collection {
       throw new Error(`Instance ${instance.id} not found in collection.`);
     }
     const local_instance = this.workflow_instances[local_instance_index];
-    // Ensure no running processes
-    if (local_instance.processes.length > 0) {
-      await this.killWorkflowInstance(instance);
+    // Verify that no process or container is still running before deleting.
+    // A failure here must not silently orphan work.
+    const stopped = await this.stopInstanceAndWait(local_instance, 'force');
+    if (!stopped) {
+      throw new Error(
+        `Cannot delete instance ${instance.id}: some processes or containers are still running.`
+      );
     }
     // Delete folder
     if (safeFs.existsSync(local_instance.path)) {

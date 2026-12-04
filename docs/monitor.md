@@ -10,10 +10,9 @@ The bar at the top of the Monitor page provides run-control buttons:
 
 | Button | Action |
 |--------|--------|
-| **Cancel** | Sends SIGINT to the Nextflow process (graceful stop). The pipeline will finish its current task and shut down. |
-| **Kill** | Sends SIGKILL (forceful termination). Use this if Cancel does not work. |
+| **Cancel** | Opens a cancellation dialog listing the linked Nextflow process and any task containers. Choose **Stop run** to stop them gracefully; the run is marked cancelled only after every target is verified stopped. If graceful shutdown cannot be confirmed, **Force stop** terminates the remaining processes and removes their containers. |
 | **Resume** | Re-launches with Nextflow's `-resume` flag, picking up from the last completed process. |
-| **Restart** | Cancels the run and returns to the Parameters page so you can edit settings before launching again. |
+| **Restart** | Verifies that the run has stopped, then returns to the Parameters page so you can edit settings before launching again. |
 | **Collect logs** | Writes a single text report containing environment details, Docker information, in-app messages, logs, the output trace and failed task output. Review it before sharing. |
 | **Open Results Folder** | Opens the instance directory in your file manager. |
 

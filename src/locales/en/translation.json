@@ -257,6 +257,21 @@
       "no-schema": "The workflow schema is no longer available, showing the raw parameters.",
       "raw-json": "Raw JSON"
     },
+    "cancel": {
+      "title": "Stop run {{name}}?",
+      "review": "The following processes and containers are linked to this run. Nothing has been stopped yet.",
+      "identifying": "Identifying processes and containers...",
+      "none": "No running processes or containers were found for this run.",
+      "stopping": "Stopping linked processes and containers...",
+      "running": "Running",
+      "stopped": "Stopped",
+      "failed": "Failed",
+      "completed": "All linked processes and containers have stopped.",
+      "unconfirmed": "Stop could not be confirmed.",
+      "force-hint": "Some targets did not stop. Force stop terminates them and removes their containers.",
+      "stop": "Stop run",
+      "force": "Force stop"
+    },
     "execution": {
       "actions": "Actions",
       "cancel": "Cancel",

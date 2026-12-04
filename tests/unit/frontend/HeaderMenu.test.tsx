@@ -9,7 +9,10 @@ const api = vi.hoisted(() => ({
   runWorkflow: vi.fn(),
   openResultsFolder: vi.fn(),
   showSaveDialog: vi.fn(),
-  collectDebugInfo: vi.fn()
+  collectDebugInfo: vi.fn(),
+  inspectWorkflowTargets: vi.fn(),
+  startWorkflowStop: vi.fn(),
+  queryWorkflowStopStatus: vi.fn()
 }));
 
 vi.mock('../../../src/renderer/services/api.js', () => ({ API: api }));
@@ -19,6 +22,24 @@ const runningInstance = {
   name: 'sleep-1',
   workflow_version: { name: 'sleep' },
   status: 'running'
+};
+
+const target = {
+  id: 'process:123',
+  kind: 'process',
+  label: 'Nextflow process 123',
+  detail: 'java -jar nextflow.jar',
+  state: 'running',
+  pid: 123
+};
+
+const reviewStatus = {
+  id: 'inspect-1',
+  instanceId: 'instance-1',
+  mode: 'graceful',
+  phase: 'reviewing',
+  targets: [target],
+  startedAt: new Date().toISOString()
 };
 
 function renderMenu(instance = runningInstance) {
@@ -49,7 +70,6 @@ async function clickMenuItem(name: string) {
   await act(async () => {
     fireEvent.click(item);
   });
-  // The confirmation dialog opens after the menu's exit transition.
   await screen.findByRole('dialog');
 }
 
@@ -62,7 +82,6 @@ async function confirmDialog() {
 }
 
 beforeAll(() => {
-  // MUI's Popover relies on ResizeObserver, which jsdom does not provide.
   global.ResizeObserver = class {
     observe() {}
     unobserve() {}
@@ -72,8 +91,27 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.cancelWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: true } });
-  api.killWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: true } });
+  api.inspectWorkflowTargets.mockResolvedValue({ ok: true, data: reviewStatus });
+  api.startWorkflowStop.mockResolvedValue({
+    ok: true,
+    data: {
+      id: 'stop-1',
+      instanceId: 'instance-1',
+      mode: 'graceful',
+      phase: 'stopping',
+      targets: [target],
+      startedAt: new Date().toISOString()
+    }
+  });
+  api.queryWorkflowStopStatus.mockResolvedValue({
+    ok: true,
+    data: {
+      ...reviewStatus,
+      id: 'stop-1',
+      phase: 'completed',
+      completedAt: new Date().toISOString()
+    }
+  });
   api.runWorkflow.mockResolvedValue({ ok: true, data: {} });
   api.showSaveDialog.mockResolvedValue({ ok: true, data: '/tmp/debug.txt' });
   api.collectDebugInfo.mockResolvedValue({
@@ -86,102 +124,114 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('HeaderMenu — cancel / force cancel', () => {
-  it('asks for confirmation before cancelling', async () => {
+describe('HeaderMenu — cancel dialog', () => {
+  it('lists linked processes and containers before stopping anything', async () => {
     renderMenu();
 
     await clickMenuItem('monitor.execution.cancel');
 
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByText('monitor.execution.cancel-confirm')).toBeInTheDocument();
-    expect(api.cancelWorkflowInstance).not.toHaveBeenCalled();
+    expect(await screen.findByText('monitor.cancel.review')).toBeInTheDocument();
+    expect(screen.getByText('Nextflow process 123')).toBeInTheDocument();
+    expect(api.startWorkflowStop).not.toHaveBeenCalled();
   });
 
-  it('does nothing when the confirmation is dismissed', async () => {
-    renderMenu();
+  it('starts a stop operation and refreshes when it completes', async () => {
+    const { onRefresh, logMessage } = renderMenu();
 
     await clickMenuItem('monitor.execution.cancel');
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.stop' }));
     });
 
-    expect(api.cancelWorkflowInstance).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(api.startWorkflowStop).toHaveBeenCalledWith(runningInstance, 'graceful')
+    );
+    await waitFor(() => expect(onRefresh).toHaveBeenCalled());
+    expect(logMessage).toHaveBeenCalledWith('monitor.cancel.completed', 'success');
   });
 
-  it('offers force cancel when a graceful cancel does not stop the run', async () => {
-    api.cancelWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: false } });
-    const { logMessage, onRefresh } = renderMenu();
+  it('offers force stop when the graceful operation is unconfirmed', async () => {
+    api.queryWorkflowStopStatus.mockResolvedValue({
+      ok: true,
+      data: {
+        ...reviewStatus,
+        id: 'stop-1',
+        phase: 'failed',
+        message: 'Some processes or containers did not stop.'
+      }
+    });
+    const { logMessage } = renderMenu();
 
     await clickMenuItem('monitor.execution.cancel');
-    await confirmDialog();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'monitor.cancel.stop' }));
+    });
 
-    await waitFor(() => expect(api.cancelWorkflowInstance).toHaveBeenCalledTimes(1));
-    await openMenu();
-    expect(
-      await screen.findByRole('menuitem', { name: 'monitor.execution.force-cancel' })
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('menuitem', { name: 'monitor.execution.cancel' })
-    ).not.toBeInTheDocument();
-    expect(onRefresh).not.toHaveBeenCalled();
-    expect(logMessage).toHaveBeenCalledWith('monitor.execution.cancel-unconfirmed');
+    const force = await screen.findByRole('button', { name: 'monitor.cancel.force' });
+    expect(logMessage).toHaveBeenCalledWith('Some processes or containers did not stop.', 'error');
+
+    api.startWorkflowStop.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        id: 'stop-2',
+        instanceId: 'instance-1',
+        mode: 'force',
+        phase: 'stopping',
+        targets: [target],
+        startedAt: new Date().toISOString()
+      }
+    });
+    await act(async () => {
+      fireEvent.click(force);
+    });
+    await waitFor(() =>
+      expect(api.startWorkflowStop).toHaveBeenLastCalledWith(runningInstance, 'force')
+    );
   });
+});
 
-  it('keeps cancel and refreshes when the run stops', async () => {
-    const { onRefresh } = renderMenu();
-
-    await clickMenuItem('monitor.execution.cancel');
-    await confirmDialog();
-
-    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
-    await openMenu();
-    expect(
-      screen.queryByRole('menuitem', { name: 'monitor.execution.force-cancel' })
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: 'monitor.execution.cancel' })).toBeInTheDocument();
-  });
-
-  it('force cancels and refreshes', async () => {
-    api.cancelWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: false } });
-    const { onRefresh } = renderMenu();
-
-    await clickMenuItem('monitor.execution.cancel');
-    await confirmDialog();
-    await waitFor(() => expect(api.cancelWorkflowInstance).toHaveBeenCalled());
-
-    await clickMenuItem('monitor.execution.force-cancel');
-    expect(await screen.findByText('monitor.execution.force-cancel-confirm')).toBeInTheDocument();
-    await confirmDialog();
-
-    await waitFor(() => expect(api.killWorkflowInstance).toHaveBeenCalledTimes(1));
-    expect(onRefresh).toHaveBeenCalled();
-  });
-
-  it('does not restart while the run is still alive after a cancel attempt', async () => {
-    api.cancelWorkflowInstance.mockResolvedValue({ ok: true, data: { stopped: false } });
+describe('HeaderMenu — restart', () => {
+  it('verifies the stop before restarting', async () => {
     const { onRestart } = renderMenu();
 
     await clickMenuItem('monitor.execution.restart');
     await confirmDialog();
 
-    await waitFor(() => expect(api.cancelWorkflowInstance).toHaveBeenCalledTimes(1));
-    expect(onRestart).not.toHaveBeenCalled();
-    await openMenu();
-    expect(
-      await screen.findByRole('menuitem', { name: 'monitor.execution.force-cancel' })
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.startWorkflowStop).toHaveBeenCalledWith(runningInstance, 'graceful')
+    );
+    await waitFor(() => expect(onRestart).toHaveBeenCalledWith('instance-1'));
   });
 
-  it('restarts without cancelling when the run is not running', async () => {
+  it('does not restart when the stop is unconfirmed', async () => {
+    api.queryWorkflowStopStatus.mockResolvedValue({
+      ok: true,
+      data: { ...reviewStatus, id: 'stop-1', phase: 'failed', message: 'still running' }
+    });
+    const { onRestart, logMessage } = renderMenu();
+
+    await clickMenuItem('monitor.execution.restart');
+    await confirmDialog();
+
+    await waitFor(() => expect(api.startWorkflowStop).toHaveBeenCalled());
+    expect(onRestart).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(logMessage).toHaveBeenCalledWith('monitor.execution.cancel-unconfirmed')
+    );
+  });
+
+  it('restarts without stopping when the run is not running', async () => {
     const { onRestart } = renderMenu({ ...runningInstance, status: 'completed' });
 
     await clickMenuItem('monitor.execution.restart');
     await confirmDialog();
 
     await waitFor(() => expect(onRestart).toHaveBeenCalledWith('instance-1'));
-    expect(api.cancelWorkflowInstance).not.toHaveBeenCalled();
+    expect(api.startWorkflowStop).not.toHaveBeenCalled();
   });
+});
 
+describe('HeaderMenu — debug report', () => {
   it('collects logs for the instance from the actions menu', async () => {
     const { logMessage } = renderMenu();
 

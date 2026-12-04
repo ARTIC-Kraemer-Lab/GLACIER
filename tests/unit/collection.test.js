@@ -1120,6 +1120,43 @@ describe('Collection', () => {
     it('throws for unknown instance', async () => {
       await expect(collection.deleteWorkflowInstance({ id: 'x' })).rejects.toThrow('not found');
     });
+
+    it('does not delete when a process or container cannot be verified stopped', async () => {
+      const instPath = path.join(tmpDir, 'instances', 'owner', 'repo@v1.0', 'test-instance');
+      fs.mkdirSync(instPath, { recursive: true });
+      const instance = {
+        id: 'test-instance',
+        name: 'test',
+        workflow_version: {},
+        path: instPath,
+        processes: [{ pid: 123, cmd: 'nextflow' }],
+        status: 'running'
+      };
+      collection.workflow_instances = [instance];
+      vi.spyOn(collection, 'startWorkflowStop').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test-instance',
+        mode: 'force',
+        phase: 'stopping',
+        targets: [],
+        startedAt: new Date().toISOString()
+      });
+      vi.spyOn(collection, 'queryWorkflowStopStatus').mockResolvedValue({
+        id: 'stop-1',
+        instanceId: 'test-instance',
+        mode: 'force',
+        phase: 'failed',
+        targets: [],
+        message: 'still running',
+        startedAt: new Date().toISOString()
+      });
+
+      await expect(collection.deleteWorkflowInstance(instance)).rejects.toThrow(
+        'still running'
+      );
+      expect(fs.existsSync(instPath)).toBe(true);
+      expect(collection.workflow_instances).toHaveLength(1);
+    });
   });
 
   describe('listWorkflowInstances', () => {
