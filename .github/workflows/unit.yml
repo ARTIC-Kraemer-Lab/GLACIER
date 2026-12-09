@@ -13,8 +13,8 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: 'npm'
@@ -34,7 +34,7 @@ jobs:
           cat coverage.txt | awk '/^-{10,}\|/{p=1} p' >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
       - name: Upload HTML coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: ${{ matrix.os == 'ubuntu-latest' }}
         with:
           name: coverage-report
