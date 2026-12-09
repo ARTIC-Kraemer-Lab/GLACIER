@@ -51,6 +51,7 @@ interface ListResponse {
 interface FileBrowserDialogProps {
   open: boolean;
   mode: 'file' | 'directory' | 'both' | 'save';
+  title?: string;
   filters?: { name: string; extensions: string[] }[];
   defaultPath?: string;
   onClose: (path: string | null) => void;
@@ -85,6 +86,7 @@ function formatDate(iso: string): string {
 export default function FileBrowserDialog({
   open,
   mode,
+  title,
   filters,
   defaultPath,
   onClose
@@ -321,7 +323,7 @@ export default function FileBrowserDialog({
   return (
     <>
       <Dialog open={open} onClose={() => onClose(null)} maxWidth="md" fullWidth>
-        <DialogTitle>{getDialogTitle()}</DialogTitle>
+        <DialogTitle>{title ?? getDialogTitle()}</DialogTitle>
         <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', minHeight: 400 }}>
           {error && (
             <Typography color="error" sx={{ mb: 1 }}>

@@ -297,7 +297,7 @@ async function environmentSection(context: DebugReportContext): Promise<string> 
     `Executable: ${process.execPath}`,
     `Working directory: ${process.cwd()}`,
     `Config path: ${context.configPath ?? 'unknown'}`,
-    `Documents path: ${context.documentsPath ?? 'unknown'}`,
+    `Data path: ${context.documentsPath ?? 'unknown'}`,
     `Output path: ${context.outputPath ?? 'unknown'}`,
     `Nextflow version: ${nextflowVersion}`,
     `Resource root: ${context.resourceRoot ?? 'unknown'}`

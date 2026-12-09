@@ -15,6 +15,22 @@
     "cancel": "Annuler",
     "close": "Fermer"
   },
+  "setup": {
+    "title": "Bienvenue dans GLACIER",
+    "locations-title": "Emplacements de stockage",
+    "description": "Choisissez où stocker vos fichiers.",
+    "locations-description": "Modifiez l'emplacement de la configuration et des données d'exécution de GLACIER.",
+    "config-folder": "Dossier de configuration",
+    "config-folder-help": "Catalogues et dépôts de workflows clonés.",
+    "data-folder": "Dossier de données",
+    "data-folder-help": "Enregistrements d'instances, journaux, répertoires de travail et rapports.",
+    "browse": "Parcourir",
+    "pick-folder-title": "Choisir un dossier",
+    "storage-warning": "Choisissez un dossier local. Évitez les dossiers synchronisés dans le cloud comme OneDrive, iCloud Drive, Dropbox ou Google Drive, ainsi que les dossiers protégés de macOS comme Documents, Bureau ou Téléchargements ; Docker et Nextflow risquent de ne pas pouvoir y accéder.",
+    "defaults": "Utiliser les emplacements recommandés",
+    "continue": "Continuer",
+    "update": "Mettre à jour les emplacements"
+  },
   "sidebar": {
     "library": "Bibliothèque",
     "instances": "Instances",
@@ -50,7 +66,6 @@
     "export-catalogue-success": "Catalogue {{name}} exporté vers {{path}}",
     "export-catalogue-failure": "Échec de l'exportation du catalogue: {{error}}",
     "add-catalogue-from-file": "Ajouter un catalogue depuis un fichier",
-
     "create-catalogue-from-file-success": "Catalogue {{name}} créé depuis un fichier",
     "create-catalogue-from-file-failure": "Échec de la création du catalogue: {{error}}",
     "hide-repository": "Masquer le dépôt",
@@ -355,7 +370,7 @@
     "visual-options": "Visuelles",
     "troubleshooting": "Dépannage",
     "advanced-options": "Avancées",
-    "reopen-setup": "Relancer la configuration initiale",
+    "reopen-setup": "Modifier les emplacements de stockage",
     "not-set": "(non défini)",
     "disable-projects": "Désactiver la gestion des projets",
     "permit-param-override": "Autoriser le remplacement des paramètres",
@@ -396,6 +411,17 @@
       "extra-paths-desc": "Liste de répertoires séparés par des deux-points à ajouter au PATH lors du lancement de Nextflow. Utile si Docker (ou d'autres outils requis par Nextflow) est installé dans un emplacement personnalisé. S'applique uniquement à macOS et Linux.",
       "detect-docker": "Détecter Docker"
     },
-    "licenses": "Licences"
+    "licenses": "Licences",
+    "storage-locations": "Emplacements de stockage",
+    "storage-locations-desc": "La configuration et les données d'exécution sont modifiées ensemble afin que GLACIER puisse réinitialiser les deux chemins.",
+    "config-folder": "Dossier de configuration",
+    "config-folder-help": "Catalogues et dépôts de workflows clonés.",
+    "data-folder": "Dossier de données",
+    "data-folder-help": "Enregistrements d'instances, journaux, répertoires de travail et rapports.",
+    "change-storage-locations": "Modifier les emplacements de stockage",
+    "output-locations": "Emplacements des sorties",
+    "output-folder-help": "Emplacement par défaut des sorties de pipeline (outdir).",
+    "store-dir-folder-help": "Données de référence partagées utilisées par le paramètre store_dir.",
+    "documents-folder": "Dossier de données"
   }
 }

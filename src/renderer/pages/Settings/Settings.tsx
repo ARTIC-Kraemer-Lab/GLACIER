@@ -77,6 +77,10 @@ export default function SettingsPage({
     () => ({ input: { sx: { fontFamily: 'monospace', fontSize: '0.85rem' } } }),
     []
   );
+  const readOnlyPathSx = {
+    '& .MuiInputBase-root': { backgroundColor: 'action.hover' },
+    '& .MuiInputBase-input': { cursor: 'default' }
+  };
 
   const recordSettingFailure = (key: string, result: any) => {
     recordAppLog(
@@ -161,8 +165,13 @@ export default function SettingsPage({
     });
   };
 
+  const pickStorageFolder = () =>
+    API.pickDirectory({
+      title: t('setup.pick-folder-title', 'Select folder')
+    });
+
   const handlePickOutputPath = async () => {
-    const result = await API.pickDirectory();
+    const result = await pickStorageFolder();
     if (result.ok && result.data) {
       setOutputPath(result.data);
       API.setOutputPath(result.data).then((saveResult) => {
@@ -174,7 +183,7 @@ export default function SettingsPage({
   };
 
   const handlePickStoreDirPath = async () => {
-    const result = await API.pickDirectory();
+    const result = await pickStorageFolder();
     if (result.ok && result.data) {
       setStoreDirPath(result.data);
       API.setStoreDirPath(result.data).then((saveResult) => {
@@ -289,71 +298,117 @@ export default function SettingsPage({
       </Tabs>
 
       <TabPanel value={tabValue} index={0}>
-        <Box sx={{ mt: 2, mb: 2 }}>
-          <TextField
-            label={t('settings.config-folder', 'Config folder')}
-            value={collectionsPath || ''}
-            fullWidth
-            size="small"
-            slotProps={{ input: { readOnly: true } }}
-            sx={{ mb: 2 }}
-          />
-          <TextField
-            label={t('settings.documents-folder', 'Documents folder')}
-            value={documentsPath || ''}
-            fullWidth
-            size="small"
-            slotProps={{ input: { readOnly: true } }}
-            sx={{ mb: 2 }}
-          />
-          <Button variant="contained" id="settings-reopen-setup" onClick={onReopenSetup}>
-            {t('settings.reopen-setup', 'Re-run initial setup')}
-          </Button>
-        </Box>
-        <FormControlLabel
-          control={
-            <Checkbox checked={autoOutdir} onChange={(e) => handleAutoOutdir(e.target.checked)} />
-          }
-          label={t('settings.auto-outdir', 'Auto-resolve outdir parameter')}
-        />
-        <Box sx={{ pl: 4, mb: 2, opacity: autoOutdir ? 1 : 0.5 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Box sx={{ mt: 2 }}>
+          <Typography variant="h6">
+            {t('settings.storage-locations', 'Storage locations')}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            {t(
+              'settings.storage-locations-desc',
+              'Configuration and run data are changed together so GLACIER can re-initialise both paths.'
+            )}
+          </Typography>
+          <Paper variant="outlined" sx={{ p: 2, mb: 2 }}>
             <TextField
-              label={t('settings.output-folder', 'Output folder')}
-              value={outputPath || ''}
+              id="settings-config-folder"
+              label={t('settings.config-folder', 'Config folder')}
+              helperText={t(
+                'settings.config-folder-help',
+                'Catalogues and cloned workflow repositories.'
+              )}
+              value={collectionsPath || ''}
               fullWidth
               size="small"
-              disabled={!autoOutdir}
               slotProps={{ input: { readOnly: true } }}
+              sx={{ ...readOnlyPathSx, mb: 2 }}
             />
-            <Button variant="outlined" onClick={handlePickOutputPath} disabled={!autoOutdir}>
-              {t('setup.browse', 'Browse')}
-            </Button>
-          </Box>
-        </Box>
-        <FormControlLabel
-          control={
-            <Checkbox
-              checked={autoStoreDir}
-              onChange={(e) => handleAutoStoreDir(e.target.checked)}
-            />
-          }
-          label={t('settings.auto-store-dir')}
-        />
-        <Box sx={{ pl: 4, mb: 2, opacity: autoStoreDir ? 1 : 0.5 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <TextField
-              label={t('settings.store-dir-folder', 'Store dir folder')}
-              value={storeDirPath || ''}
+              id="settings-data-folder"
+              label={t('settings.data-folder', 'Data folder')}
+              helperText={t(
+                'settings.data-folder-help',
+                'Instance records, logs, work directories, and reports.'
+              )}
+              value={documentsPath || ''}
               fullWidth
               size="small"
-              disabled={!autoStoreDir}
               slotProps={{ input: { readOnly: true } }}
+              sx={{ ...readOnlyPathSx, mb: 2 }}
             />
-            <Button variant="outlined" onClick={handlePickStoreDirPath} disabled={!autoStoreDir}>
-              {t('setup.browse', 'Browse')}
+            <Button variant="contained" id="settings-reopen-setup" onClick={onReopenSetup}>
+              {t('settings.change-storage-locations', 'Change storage locations')}
             </Button>
-          </Box>
+          </Paper>
+
+          <Typography variant="h6">{t('settings.output-locations', 'Output locations')}</Typography>
+          <Paper variant="outlined" sx={{ p: 2 }}>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={autoOutdir}
+                  onChange={(e) => handleAutoOutdir(e.target.checked)}
+                />
+              }
+              label={t('settings.auto-outdir', 'Auto-resolve outdir parameter')}
+            />
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 2 }}>
+              <TextField
+                id="settings-output-folder"
+                label={t('settings.output-folder', 'Output folder')}
+                helperText={t(
+                  'settings.output-folder-help',
+                  'Default location for pipeline outputs (outdir).'
+                )}
+                value={outputPath || ''}
+                fullWidth
+                size="small"
+                disabled={!autoOutdir}
+                slotProps={{ input: { readOnly: true } }}
+                sx={readOnlyPathSx}
+              />
+              <Button
+                variant="outlined"
+                onClick={handlePickOutputPath}
+                disabled={!autoOutdir}
+                sx={{ mt: 0.5 }}
+              >
+                {t('setup.browse', 'Browse')}
+              </Button>
+            </Box>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  checked={autoStoreDir}
+                  onChange={(e) => handleAutoStoreDir(e.target.checked)}
+                />
+              }
+              label={t('settings.auto-store-dir')}
+            />
+            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+              <TextField
+                id="settings-store-dir-folder"
+                label={t('settings.store-dir-folder', 'Store dir folder')}
+                helperText={t(
+                  'settings.store-dir-folder-help',
+                  'Shared workflow reference data used by the store_dir parameter.'
+                )}
+                value={storeDirPath || ''}
+                fullWidth
+                size="small"
+                disabled={!autoStoreDir}
+                slotProps={{ input: { readOnly: true } }}
+                sx={readOnlyPathSx}
+              />
+              <Button
+                variant="outlined"
+                onClick={handlePickStoreDirPath}
+                disabled={!autoStoreDir}
+                sx={{ mt: 0.5 }}
+              >
+                {t('setup.browse', 'Browse')}
+              </Button>
+            </Box>
+          </Paper>
         </Box>
       </TabPanel>
 

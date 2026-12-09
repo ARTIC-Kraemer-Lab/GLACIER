@@ -35,7 +35,7 @@ Use the **Wipe from disk** action in the instance row. If the instance is still 
 Each instance is stored at:
 
 ```
-<documentsPath>/instances/<owner>/<repo>@<version>/<instance_name>/
+<dataFolder>/instances/<owner>/<repo>@<version>/<instance_name>/
 ```
 
 ```

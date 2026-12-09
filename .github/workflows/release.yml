@@ -278,6 +278,9 @@ jobs:
 
           ls -l release
 
+      - name: Generate release notes
+        run: node scripts/release-notes.js "${GITHUB_REF_NAME}" release-notes.md
+
       - name: Upload to release draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -286,10 +289,13 @@ jobs:
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
 
+          # Only seed notes when the draft is created. Existing drafts may
+          # contain manually curated release notes, so reruns must not
+          # overwrite them.
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --draft --verify-tag \
               --title "${tag#v}" \
-              --notes "Automated build of ${tag}."
+              --notes-file release-notes.md
           fi
 
           gh release upload "$tag" release/* --clobber

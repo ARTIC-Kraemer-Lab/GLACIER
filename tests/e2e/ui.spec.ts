@@ -143,7 +143,7 @@ async function setupLocalCollections(
   await page.click('#settings-reopen-setup');
   // Let the dialog mount and its state settle before typing into the controlled
   // inputs, otherwise a pending re-render can overwrite the entered paths.
-  const dialog = page.getByRole('dialog', { name: 'Welcome to GLACIER' });
+  const dialog = page.getByRole('dialog', { name: 'Storage locations' });
   await expect(dialog).toBeVisible({ timeout: TIMEOUT_10s });
   await page.waitForTimeout(500);
   await page.fill('#setup-config-folder', `${collectionsPath}`);
@@ -157,6 +157,35 @@ async function setupLocalCollections(
 
 test('show title', async ({ page }) => {
   await expect(page).toHaveTitle(/GLACIER/i);
+});
+
+test('storage location changes can be cancelled with a local-folder warning', async ({
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'Web (chromium)',
+    'The storage-location dialog is shared; one browser engine is sufficient'
+  );
+
+  await page.click('#sidebar-settings-button');
+  await page.click('#settings-general-panel');
+  await expect(page.locator('#settings-config-folder')).not.toHaveValue('');
+  await expect(page.locator('#settings-data-folder')).not.toHaveValue('');
+  const configBefore = await page.locator('#settings-config-folder').inputValue();
+  const dataBefore = await page.locator('#settings-data-folder').inputValue();
+
+  await page.click('#settings-reopen-setup');
+  const dialog = page.getByRole('dialog', { name: 'Storage locations' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Data folder')).toBeVisible();
+  await expect(dialog.getByText(/Avoid cloud-synced folders/)).toBeVisible();
+
+  await page.fill('#setup-documents-folder', '/tmp/not-applied');
+  await page.click('#setup-cancel-button');
+
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#settings-config-folder')).toHaveValue(configBefore);
+  await expect(page.locator('#settings-data-folder')).toHaveValue(dataBefore);
 });
 
 test('French UI smoke test', async ({ page }, testInfo) => {
