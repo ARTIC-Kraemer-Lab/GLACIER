@@ -86,7 +86,7 @@ The Logs tab refreshes every 1 second. For workflows with high-output processes,
 
 Open **Settings → Environment** and use the guided WSL setup buttons:
 
-1. **Install WSL2** — enables the Windows feature and installs the latest WSL release.
+1. **Install WSL** — enables the Windows Subsystem for Linux feature and installs the latest WSL release (WSL 2 or later).
 2. **Install Distro** — imports the bundled Ubuntu 24.04 image with Java, Docker and Nextflow.
 
 The setup works whatever the Windows display language. If it fails, ensure Windows is up to date and virtualization is enabled in your BIOS.

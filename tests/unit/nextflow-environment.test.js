@@ -132,7 +132,7 @@ describe('nextflow-environment', () => {
       expect(status[0].title).toContain('Windows Subsystem for Linux');
       expect(status[0].description).toContain('WSL) 2 or later');
       expect(status[0].status).toBe('warning');
-      expect(status[0].actions).toEqual([{ action: 'install.wsl2', label: 'Install WSL2' }]);
+      expect(status[0].actions).toEqual([{ action: 'install.wsl2', label: 'Install WSL' }]);
     });
 
     it('returns configure prompt when wsl installed but no distro', async () => {
