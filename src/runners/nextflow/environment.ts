@@ -96,7 +96,7 @@ async function nextflowStatus_win() {
         actions: [
           {
             action: 'install.wsl2',
-            label: 'Install WSL2'
+            label: 'Install WSL'
           }
         ]
       }

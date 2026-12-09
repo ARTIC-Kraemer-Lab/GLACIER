@@ -49,7 +49,7 @@ This tab shows system resource information and provides tools for managing depen
 Action buttons on this tab allow you to:
 
 - **Download Docker Desktop** (macOS/Linux) — opens the Docker website.
-- **Install WSL2** (Windows) — enables the WSL Windows feature and installs the latest WSL release.
+- **Install WSL** (Windows) — enables the Windows Subsystem for Linux feature and installs the latest WSL release (WSL 2 or later).
 - **Install Distro** (Windows) — imports the bundled Ubuntu 24.04 image and its required dependencies.
 
 ## Troubleshooting
