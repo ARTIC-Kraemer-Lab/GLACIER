@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Generate the download section for a GLACIER release.
  *
