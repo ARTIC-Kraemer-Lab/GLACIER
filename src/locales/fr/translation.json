@@ -63,6 +63,7 @@
     "check-for-updates": "Vérifier les mises à jour",
     "update-available": "Mise à jour disponible : {{version}}",
     "updates-available": "{{count}} mise(s) à jour disponible(s)",
+    "select-version": "Sélectionner la version",
     "confirm-remove-catalogue": "Êtes-vous sûr de vouloir supprimer ce catalogue ? Tous les flux de travail et instances de flux de travail resteront installés.",
     "catalogue-removed-success": "Catalogue supprimé avec succès",
     "catalogue-removed-failure": "Échec de la suppression du catalogue",
@@ -108,6 +109,7 @@
     "workflows-shown-failure": "Échec de l'affichage des flux de travail",
     "installing-workflows": "Installation des flux de travail...",
     "install-workflows-completed-with-errors": "Installation des flux de travail terminée avec des erreurs.",
+    "no-tags-installing-default": "Aucune étiquette de version trouvée pour {{name}}. Installation du dernier commit de la branche par défaut.",
     "confirm-install-workflow": "Confirmer l'installation du flux de travail",
     "confirm-install-workflow-description": "Ce flux de travail sera installé depuis le dépôt suivant. Veuillez vérifier l'URL source avant de continuer.",
     "confirm-install-workflows-description": "Les flux de travail suivants seront installés. Veuillez vérifier les URL sources avant de continuer.",
@@ -222,7 +224,8 @@
     "test-launch-title": "Options de test",
     "test-launch-instructions": "Sélectionnez des profils supplémentaires pour lancer le flux de travail de test (par défaut `docker` si présent).",
     "additional-test-profiles": "Profils de test supplémentaires",
-    "test-launch-workflow": "Exécuter"
+    "test-launch-workflow": "Exécuter",
+    "no-valid-workflow": "Aucun fichier de workflow trouvé dans le dépôt"
   },
   "monitor": {
     "banner": "Les workflows s'exécutent indépendamment en arrière-plan. Vous pouvez fermer et rouvrir GLACIER pour vérifier la progression, mais ne redémarrez pas votre ordinateur tant que le workflow n'est pas terminé.",
@@ -352,6 +355,8 @@
     "visual-options": "Visuelles",
     "troubleshooting": "Dépannage",
     "advanced-options": "Avancées",
+    "reopen-setup": "Relancer la configuration initiale",
+    "not-set": "(non défini)",
     "disable-projects": "Désactiver la gestion des projets",
     "permit-param-override": "Autoriser le remplacement des paramètres",
     "show-hidden-params": "Afficher les paramètres cachés",
