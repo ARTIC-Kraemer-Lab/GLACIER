@@ -139,7 +139,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   syncRepo: (repo: string) => ipcRenderer.invoke('sync-repo', repo),
   getWorkflowParams: (repoPath: string) => ipcRenderer.invoke('get-workflow-params', repoPath),
   pickFile: (filters?: Electron.FileFilter[]) => ipcRenderer.invoke('pick-file', { filters }),
-  pickDirectory: () => ipcRenderer.invoke('pick-directory'),
+  pickDirectory: (opts?: { title?: string }) => ipcRenderer.invoke('pick-directory', opts),
   getWorkflowSchema: (repoPath: string) => ipcRenderer.invoke('get-workflow-schema', repoPath),
   getInstallableReposList: () => ipcRenderer.invoke('get-installable-repos-list'),
   addInstallableRepo: (repoUrl: string) => ipcRenderer.invoke('add-installable-repo', repoUrl),
