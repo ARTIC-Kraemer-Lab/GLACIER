@@ -216,10 +216,11 @@ if (!gotLock) {
     });
   });
 
-  ipcMain.handle('pick-directory', async () => {
+  ipcMain.handle('pick-directory', async (_evt, opts?: { title?: string }) => {
     return call(async () => {
       const options: Electron.OpenDialogOptions = {
-        properties: ['openDirectory', 'createDirectory']
+        properties: ['openDirectory', 'createDirectory'],
+        title: opts?.title
       };
       const parent = getLiveWindow();
       const res = parent

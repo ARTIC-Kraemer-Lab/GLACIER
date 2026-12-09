@@ -30,9 +30,12 @@ describe('getDefaultDocumentsDir', () => {
     expect(typeof result).toBe('string');
   });
 
-  it('ends with GLACIER', () => {
-    const result = getDefaultDocumentsDir();
-    expect(result).toMatch(/GLACIER$/);
+  it('uses a GLACIER folder in the home directory', () => {
+    expect(getDefaultDocumentsDir()).toBe(path.join(os.homedir(), 'GLACIER'));
+  });
+
+  it('does not default to the Documents directory', () => {
+    expect(getDefaultDocumentsDir()).not.toMatch(/[/\\]Documents[/\\]GLACIER$/);
   });
 });
 

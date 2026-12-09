@@ -3,10 +3,13 @@ import { requireElectronBinary } from './electron-binary';
 
 async function dismissStartupDialog(page: Page) {
   await page.waitForLoadState();
+  const dialog = page.getByRole('dialog', { name: 'Welcome to GLACIER' });
   const continueBtn = page.locator('#setup-continue-button');
-  if (await continueBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+  if (await continueBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
     await continueBtn.click();
-    await page.waitForTimeout(500);
+    // Wait until the first-run setup is really gone; it can be slow to close
+    // while the backend initialises the selected paths.
+    await dialog.waitFor({ state: 'hidden', timeout: 30_000 });
   }
 }
 

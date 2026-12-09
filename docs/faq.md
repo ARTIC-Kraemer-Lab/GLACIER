@@ -7,9 +7,11 @@
 ### Where are my workflows and data stored?
 
 - **Config directory**: catalogues, cloned workflow repositories, and the instances database.
-- **Documents directory**: instance run directories (parameters, logs, work directories, reports).
+- **Data directory**: instance run directories (parameters, logs, work directories, reports).
 
-You can view and change these paths in **Settings → General**.
+Data defaults to `~/GLACIER`; config defaults to Electron's `userData` directory in the packaged app or `~/GLACIER/Library` in web mode. You can view and change these paths in **Settings → General → Storage locations**.
+
+Avoid cloud-synced folders such as OneDrive, iCloud Drive, Dropbox, or Google Drive, and macOS-protected folders such as Documents, Desktop, or Downloads. Docker and Nextflow may not be able to access run data stored there.
 
 ### Can I use GLACIER without Docker?
 

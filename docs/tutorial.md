@@ -111,7 +111,7 @@ Switch to the **Instances** page (sidebar storage icon). The completed raccoon-n
 You can inspect the instance directory on disk at:
 
 ```
-<documentsPath>/instances/artic-network/raccoon-nf@latest/<instance_name>/
+<dataFolder>/instances/artic-network/raccoon-nf@latest/<instance_name>/
 ```
 
 This contains `params.json`, `stdout.log`, `stderr.log`, `nextflow.log`, the `work/` directory, and any reports.

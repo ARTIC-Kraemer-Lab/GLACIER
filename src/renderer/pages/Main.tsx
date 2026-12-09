@@ -46,6 +46,9 @@ export default function MainPage({ darkMode, setDarkMode }) {
   const [collectionsPath, setCollectionsPath] = useState('');
   const [documentsPath, setDocumentsPath] = useState('');
   const [showPathDialog, setShowPathDialog] = useState(false);
+  // True only when a required path is missing, i.e. first-run setup. Reopening
+  // the dialog from Settings can be cancelled without changing anything.
+  const [setupRequired, setSetupRequired] = useState(false);
   const [pendingConfigPath, setPendingConfigPath] = useState('');
   const [pendingDocumentsPath, setPendingDocumentsPath] = useState('');
   const [permitAddCatalogues, setPermitAddCatalogues] = useState(true);
@@ -232,6 +235,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
       if (dPathResult.ok) setDocumentsPath(dPathResult.data);
 
       const missing = r.data || {};
+      setSetupRequired(Boolean(missing.config || missing.documents));
       if (missing.config || missing.documents) {
         const defaultPaths = await API.getDefaultPaths();
         setPendingConfigPath(
@@ -380,13 +384,18 @@ export default function MainPage({ darkMode, setDarkMode }) {
     setNavigateToSettingsPage('environment');
   };
 
+  const pickStorageFolder = () =>
+    API.pickDirectory({
+      title: t('setup.pick-folder-title', 'Select folder')
+    });
+
   const handlePickConfigDir = async () => {
-    const result = await API.pickDirectory();
+    const result = await pickStorageFolder();
     if (result.ok && result.data) setPendingConfigPath(result.data);
   };
 
   const handlePickDocumentsDir = async () => {
-    const result = await API.pickDirectory();
+    const result = await pickStorageFolder();
     if (result.ok && result.data) setPendingDocumentsPath(result.data);
   };
 
@@ -409,6 +418,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
     }
     setCollectionsPath(pendingConfigPath);
     setDocumentsPath(pendingDocumentsPath);
+    setSetupRequired(false);
     setShowPathDialog(false);
     const initResult = await API.init();
     if (!initResult.ok) {
@@ -697,46 +707,88 @@ export default function MainPage({ darkMode, setDarkMode }) {
         </PanelGroup>
       </Box>
 
-      <Dialog open={showPathDialog} maxWidth="sm" fullWidth>
-        <DialogTitle>{t('setup.title', 'Welcome to GLACIER')}</DialogTitle>
+      <Dialog
+        open={showPathDialog}
+        onClose={() => {
+          if (!setupRequired) setShowPathDialog(false);
+        }}
+        maxWidth="sm"
+        fullWidth
+        data-testid="storage-locations-dialog"
+      >
+        <DialogTitle>
+          {setupRequired
+            ? t('setup.title', 'Welcome to GLACIER')
+            : t('setup.locations-title', 'Storage locations')}
+        </DialogTitle>
         <DialogContent>
           <Typography sx={{ mb: 2 }}>
-            {t('setup.description', 'Choose where to store your files.')}
+            {setupRequired
+              ? t('setup.description', 'Choose where to store your files.')
+              : t(
+                  'setup.locations-description',
+                  'Change where GLACIER stores its configuration and run data.'
+                )}
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 2 }}>
             <TextField
               id="setup-config-folder"
               label={t('setup.config-folder', 'Config folder')}
+              helperText={t(
+                'setup.config-folder-help',
+                'Catalogues and cloned workflow repositories.'
+              )}
               value={pendingConfigPath}
               onChange={(e) => setPendingConfigPath(e.target.value)}
               fullWidth
               size="small"
             />
-            <Button variant="outlined" onClick={handlePickConfigDir}>
+            <Button variant="outlined" onClick={handlePickConfigDir} sx={{ mt: 0.5 }}>
               {t('setup.browse', 'Browse')}
             </Button>
           </Box>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1, mb: 1 }}>
             <TextField
               id="setup-documents-folder"
-              label={t('setup.documents-folder', 'Documents folder')}
+              label={t('setup.data-folder', 'Data folder')}
+              helperText={t(
+                'setup.data-folder-help',
+                'Instance records, logs, work directories, and reports.'
+              )}
               value={pendingDocumentsPath}
               onChange={(e) => setPendingDocumentsPath(e.target.value)}
               fullWidth
               size="small"
             />
-            <Button variant="outlined" onClick={handlePickDocumentsDir}>
+            <Button variant="outlined" onClick={handlePickDocumentsDir} sx={{ mt: 0.5 }}>
               {t('setup.browse', 'Browse')}
             </Button>
           </Box>
-          <Typography variant="caption" color="text.secondary">
-            {t('setup.instances-note', 'Workflow instances go here')}
-          </Typography>
+          <Alert severity="warning" sx={{ mt: 1 }}>
+            {t(
+              'setup.storage-warning',
+              'Choose a local folder. Avoid cloud-synced folders such as OneDrive, iCloud Drive, Dropbox, or Google Drive, and macOS-protected folders such as Documents, Desktop, or Downloads; Docker and Nextflow may not be able to access them.'
+            )}
+          </Alert>
         </DialogContent>
         <DialogActions>
-          <Button onClick={handleDefaults}>{t('setup.defaults', 'Defaults')}</Button>
-          <Button variant="contained" onClick={handleConfirmPaths} id="setup-continue-button">
-            {t('setup.continue', 'Continue')}
+          {!setupRequired && (
+            <Button id="setup-cancel-button" onClick={() => setShowPathDialog(false)}>
+              {t('common.cancel', 'Cancel')}
+            </Button>
+          )}
+          <Button onClick={handleDefaults}>
+            {t('setup.defaults', 'Use recommended locations')}
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleConfirmPaths}
+            id="setup-continue-button"
+            disabled={!pendingConfigPath || !pendingDocumentsPath}
+          >
+            {setupRequired
+              ? t('setup.continue', 'Continue')
+              : t('setup.update', 'Update locations')}
           </Button>
         </DialogActions>
       </Dialog>

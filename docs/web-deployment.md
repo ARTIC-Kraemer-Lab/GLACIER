@@ -39,7 +39,7 @@ Set `GLACIER_DISABLE_UPDATE_CHECK=1` to turn update checks off.
 |--------|----------|-----|
 | **API transport** | IPC (main process) | HTTP POST to `/api/*` |
 | **File dialogs** | Native OS dialogs | Browser file picker |
-| **Path defaults** | Electron `userData` / `documents` | `~/GLACIER` / `~/Documents/GLACIER` |
+| **Path defaults** | Electron `userData` / `~/GLACIER` | `~/GLACIER/Library` / `~/GLACIER` |
 | **Environment checks** | Full system access | Same backend checks apply |
 | **Open folder** | Opens file manager | Not available in browser |
 

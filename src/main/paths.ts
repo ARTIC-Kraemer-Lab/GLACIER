@@ -37,13 +37,17 @@ export function getDefaultDocumentsDir(): string {
     const app = getElectronApp();
     if (app && app.getPath) {
       try {
-        return path.join(app.getPath('documents'), 'GLACIER');
+        // Documents, Desktop and Downloads are protected by macOS privacy
+        // controls and are commonly redirected to cloud-synced locations
+        // (for example OneDrive on Windows). Docker/Nextflow then cannot
+        // reliably bind-mount the instance work directories.
+        return path.join(app.getPath('home'), 'GLACIER');
       } catch {
         // app not ready yet
       }
     }
   }
-  return path.join(os.homedir(), 'Documents', 'GLACIER');
+  return path.join(os.homedir(), 'GLACIER');
 }
 
 export function getConfigPath(): string {

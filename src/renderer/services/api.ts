@@ -127,7 +127,7 @@ const electronAPI = isElectron
         window.electronAPI.onEnvironmentActionProgress(callback),
       getSystemResources: () => window.electronAPI.getSystemResources(),
       pickFile: (filters) => window.electronAPI.pickFile(filters),
-      pickDirectory: () => window.electronAPI.pickDirectory(),
+      pickDirectory: (opts) => window.electronAPI.pickDirectory(opts),
       showSaveDialog: (opts) => window.electronAPI.showSaveDialog(opts),
       writeTextFile: (filePath, content) => window.electronAPI.writeTextFile(filePath, content),
       readTextFile: (filePath) => window.electronAPI.readTextFile(filePath),
@@ -335,9 +335,9 @@ const httpAPI = {
     const { showFileBrowser } = await import('./showFileBrowser.js');
     return showFileBrowser({ mode: 'file', filters });
   },
-  pickDirectory: async () => {
+  pickDirectory: async (opts?: { title?: string }) => {
     const { showFileBrowser } = await import('./showFileBrowser.js');
-    return showFileBrowser({ mode: 'directory' });
+    return showFileBrowser({ mode: 'directory', title: opts?.title });
   },
   showSaveDialog: async (opts) => {
     const { showFileBrowser } = await import('./showFileBrowser.js');

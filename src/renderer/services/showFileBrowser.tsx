@@ -5,6 +5,7 @@ import FileBrowserDialog from '../components/FileBrowserDialog';
 
 export interface FileBrowserOptions {
   mode: 'file' | 'directory' | 'both' | 'save';
+  title?: string;
   filters?: { name: string; extensions: string[] }[];
   defaultFilename?: string;
 }
@@ -39,6 +40,7 @@ export function showFileBrowser(options: FileBrowserOptions): Promise<FileBrowse
         <FileBrowserDialog
           open={true}
           mode={options.mode}
+          title={options.title}
           filters={options.filters}
           defaultPath={options.defaultFilename}
           onClose={handleClose}

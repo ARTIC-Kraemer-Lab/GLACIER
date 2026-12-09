@@ -15,6 +15,22 @@
     "cancel": "Cancel",
     "close": "Close"
   },
+  "setup": {
+    "title": "Welcome to GLACIER",
+    "locations-title": "Storage locations",
+    "description": "Choose where to store your files.",
+    "locations-description": "Change where GLACIER stores its configuration and run data.",
+    "config-folder": "Config folder",
+    "config-folder-help": "Catalogues and cloned workflow repositories.",
+    "data-folder": "Data folder",
+    "data-folder-help": "Instance records, logs, work directories, and reports.",
+    "browse": "Browse",
+    "pick-folder-title": "Select folder",
+    "storage-warning": "Choose a local folder. Avoid cloud-synced folders such as OneDrive, iCloud Drive, Dropbox, or Google Drive, and macOS-protected folders such as Documents, Desktop, or Downloads; Docker and Nextflow may not be able to access them.",
+    "defaults": "Use recommended locations",
+    "continue": "Continue",
+    "update": "Update locations"
+  },
   "sidebar": {
     "library": "Library",
     "instances": "Instances",
@@ -354,7 +370,7 @@
     "visual-options": "Visual",
     "troubleshooting": "Troubleshooting",
     "advanced-options": "Advanced",
-    "reopen-setup": "Re-run initial setup",
+    "reopen-setup": "Change storage locations",
     "not-set": "(not set)",
     "disable-projects": "Disable projects",
     "permit-param-override": "Allow parameter override",
@@ -395,6 +411,17 @@
       "extra-paths-desc": "Colon-separated list of directories to add to PATH when launching Nextflow. Use this if Docker (or other tools Nextflow needs) is installed in a custom location. Applies to macOS and Linux only.",
       "detect-docker": "Detect Docker"
     },
-    "licenses": "Licenses"
+    "licenses": "Licenses",
+    "storage-locations": "Storage locations",
+    "storage-locations-desc": "Configuration and run data are changed together so GLACIER can re-initialise both paths.",
+    "config-folder": "Config folder",
+    "config-folder-help": "Catalogues and cloned workflow repositories.",
+    "data-folder": "Data folder",
+    "data-folder-help": "Instance records, logs, work directories, and reports.",
+    "change-storage-locations": "Change storage locations",
+    "output-locations": "Output locations",
+    "output-folder-help": "Default location for pipeline outputs (outdir).",
+    "store-dir-folder-help": "Shared workflow reference data used by the store_dir parameter.",
+    "documents-folder": "Data folder"
   }
 }
