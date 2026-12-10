@@ -4819,6 +4819,7 @@ export class Collection {
     return cat.name;
   }
 
+  /** Catalogue pipeline plus installation readiness for the current library. */
   async getCatalogues() {
     // Max timeout of 10 seconds to wait for catalogues to be parsed
     const start = Date.now();
@@ -4826,6 +4827,31 @@ export class Collection {
       await new Promise((resolve) => setTimeout(resolve, 100));
       if (Date.now() - start > 10000) {
         return this.catalogues;
+      }
+    }
+    for (const catalogue of this.catalogues) {
+      for (const pipeline of catalogue.pipelines ?? []) {
+        const missing: NonNullable<CataloguePipeline['install']>['missing'] = [];
+        for (const step of pipeline.resolved ?? []) {
+          try {
+            this.resolveWorkflowVersion(
+              step.workflowId,
+              step.entry.version ?? 'latest'
+            );
+          } catch (err: any) {
+            missing.push({
+              stepId: step.definition.id,
+              workflow: step.workflowName,
+              repo: step.workflowId,
+              version: step.entry.version ?? 'latest',
+              reason: err?.message ?? 'Workflow is not installed.'
+            });
+          }
+        }
+        pipeline.install = {
+          ready: !pipeline.error && missing.length === 0,
+          missing
+        };
       }
     }
     return this.catalogues;

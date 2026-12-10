@@ -3369,6 +3369,23 @@ describe('Collection pipelines', () => {
     vi.mocked(repo.generateUniqueName).mockReturnValue('pipeline-run');
   });
 
+
+  it('reports missing pipeline workflows in catalogue install status', async () => {
+    collection.catalogues = [pipelineCatalogue()];
+    collection.workflows = [];
+
+    let catalogues = await collection.getCatalogues();
+    let pipeline = catalogues[0].pipelines[0];
+    expect(pipeline.install.ready).toBe(false);
+    expect(pipeline.install.missing.map((entry) => entry.stepId)).toEqual(['emit', 'consume']);
+    expect(pipeline.install.missing[0].repo).toBe('owner/emit');
+
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+    catalogues = await collection.getCatalogues();
+    pipeline = catalogues[0].pipelines[0];
+    expect(pipeline.install).toEqual({ ready: true, missing: [] });
+  });
+
   it('creates ready runs with grouped output folders and bound inputs', async () => {
     collection.catalogues = [pipelineCatalogue()];
     collection.workflows = [emitWorkflow(), consumeWorkflow()];
