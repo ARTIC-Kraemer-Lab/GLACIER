@@ -188,6 +188,26 @@ test('storage location changes can be cancelled with a local-folder warning', as
   await expect(page.locator('#settings-data-folder')).toHaveValue(dataBefore);
 });
 
+test('French UI smoke test', async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'Web (chromium)',
+    'The renderer translation layer is shared; one browser engine is sufficient'
+  );
+
+  await page.click('#sidebar-settings-button');
+  await page.click('#settings-language-panel');
+  await page.click('#settings-language-select');
+  await page.locator('[role="listbox"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.locator('[role="option"]').filter({ hasText: 'Français' }).click({ force: true });
+
+  await expect(page.locator('#sidebar-library-button')).toContainText('Bibliothèque');
+  await expect(page.locator('#sidebar-settings-button')).toContainText('Paramètres');
+
+  await page.reload();
+  await expect(page.locator('#sidebar-library-button')).toContainText('Bibliothèque');
+  await expect(page.locator('#sidebar-settings-button')).toContainText('Paramètres');
+});
+
 test('clone a repository', async ({ page }) => {
   // === Setup temporary library path ==================================================
 
