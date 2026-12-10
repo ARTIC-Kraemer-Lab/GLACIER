@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
- * Starts GLACIER in web mode against a disposable review library containing
- * the pipeline fixtures from tests/test-data. Intended for manual UI review:
+ * Starts the GLACIER Electron build against a disposable review library
+ * containing the pipeline fixtures from tests/test-data.
  *
  *   npm run review
  *
@@ -11,7 +11,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { execSync } from 'child_process';
+import { execSync, spawn } from 'child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -19,12 +19,6 @@ const source = path.join(root, 'tests', 'test-data');
 const reviewRoot = path.join(root, 'dev', 'review-library');
 const configDir = path.join(reviewRoot, 'config');
 const documentsDir = path.join(reviewRoot, 'documents');
-const apiServer = path.join(root, 'api-server');
-
-if (!fs.existsSync(path.join(apiServer, 'node_modules', 'express'))) {
-  console.log('Installing api-server dependencies...');
-  execSync('npm install', { cwd: apiServer, stdio: 'inherit' });
-}
 
 function copyDirectory(from, to) {
   fs.mkdirSync(to, { recursive: true });
@@ -40,17 +34,41 @@ function copyDirectory(from, to) {
   }
 }
 
+if (!fs.existsSync(path.join(root, 'bundle', 'nextflow.jar'))) {
+  console.log('Bundled Nextflow/JRE not found; building the bundle first...');
+  execSync('npm run build:bundle', { cwd: root, stdio: 'inherit' });
+}
+
 fs.rmSync(reviewRoot, { recursive: true, force: true });
 copyDirectory(source, configDir);
 fs.mkdirSync(documentsDir, { recursive: true });
 fs.mkdirSync(path.join(documentsDir, 'output'), { recursive: true });
 fs.mkdirSync(path.join(documentsDir, 'store_dir'), { recursive: true });
 
-process.env.GLACIER_CONFIG_PATH = configDir;
-process.env.GLACIER_DOCUMENTS_PATH = documentsDir;
+const electronBinary = path.join(
+  root,
+  'node_modules',
+  '.bin',
+  process.platform === 'win32' ? 'electron.cmd' : 'electron'
+);
+if (!fs.existsSync(electronBinary)) {
+  console.error('Electron is not installed. Run `npm install` first.');
+  process.exit(1);
+}
 
 console.log(`Review library: ${configDir}`);
 console.log(`Review documents: ${documentsDir}`);
-console.log('Open http://localhost:3030 after the server starts.');
+console.log('Launching GLACIER Electron...');
 
-await import('../api-server/index.js');
+const child = spawn(electronBinary, ['.'], {
+  cwd: root,
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    GLACIER_CONFIG_PATH: configDir,
+    GLACIER_DOCUMENTS_PATH: documentsDir,
+    GLACIER_DISABLE_UPDATE_CHECK: '1'
+  }
+});
+
+child.on('exit', (code) => process.exit(code ?? 0));

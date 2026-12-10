@@ -9,11 +9,12 @@ npm install
 npm run review
 ```
 
-Then open <http://localhost:3030>.
+Then use the GLACIER window that opens.
 
 `npm run review` builds the backend and frontend, creates a disposable library
-under `dev/review-library/` from the committed fixtures, and starts the web
-server on port 3030. The library is recreated on every run.
+under `dev/review-library/` from the committed fixtures, and launches the
+Electron app. The library is recreated on every run. If the bundled
+Nextflow/JRE is missing it is built first.
 
 ## Test pipelines
 

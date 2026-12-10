@@ -50,9 +50,7 @@ async function setupLocalCollections(page: Page): Promise<void> {
 
 async function openPipeline(page: Page, name: string): Promise<void> {
   await page.click('#sidebar-library-button');
-  const heading = page.getByText(name, { exact: true });
-  const card = heading.locator('xpath=ancestor::*[contains(@class,"MuiPaper-root")][1]');
-  await card.getByRole('button', { name: /Review & launch/i }).click();
+  await page.getByText(name, { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start pipeline' })).toBeVisible({
     timeout: TIMEOUT_10s
   });

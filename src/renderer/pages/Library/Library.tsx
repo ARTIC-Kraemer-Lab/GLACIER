@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useTheme } from '@mui/material/styles';
 import {
-  Alert,
   Button,
   Chip,
   Container,
@@ -567,38 +566,70 @@ function SectionCard({
   );
 }
 
-function PipelineCard({ catalogue, pipeline, openPipelineRun }) {
+function PipelineCard({ catalogue, pipeline, openPipelineRun, scheme = {} }) {
   const { t } = useTranslation();
+  const disabled = Boolean(pipeline.error);
   return (
     <Grid size={{ xs: 12, sm: 6, md: 4 }}>
-      <Paper variant="outlined" sx={{ p: 2, height: '100%' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
-          <Typography variant="subtitle1" sx={{ flex: 1, fontWeight: 500 }}>
-            {pipeline.name}
-          </Typography>
-          <Chip size="small" label={t('pipeline.badge')} />
+      <Paper
+        id={`card-pipeline-${pipeline.name}`}
+        variant="outlined"
+        onClick={disabled ? undefined : () => openPipelineRun(catalogue.source ?? catalogue.name, pipeline.name)}
+        sx={{
+          p: 1,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          cursor: disabled ? 'default' : 'pointer',
+          color: scheme['workflow-fg'] ?? 'text.primary',
+          background: scheme['workflow-bg'] ?? 'background.paper',
+          fontFamily: scheme['font-family'] ?? 'inherit',
+          fontSize: scheme['font-size'] ?? 'inherit',
+          filter: disabled ? 'grayscale(60%)' : 'none',
+          transition: 'filter 0.2s, background-color 0.2s',
+          '&:hover': disabled ? {} : { backgroundColor: 'action.hover' }
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', my: 0 }}>
+          <Typography variant="h6">{pipeline.name}</Typography>
+          <Box sx={{ ml: 'auto' }}>
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('pipeline.badge')}
+              sx={{ color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}
+            />
+          </Box>
         </Box>
         {pipeline.description && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography
+            variant="body2"
+            title={pipeline.description}
+            sx={{
+              mt: 0.5,
+              opacity: 0.8,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden'
+            }}
+          >
             {pipeline.description}
           </Typography>
         )}
-        <Typography variant="caption" color="text.secondary">
-          {t('pipeline.stage-count', { count: pipeline.steps?.length ?? 0 })}
-        </Typography>
         {pipeline.error && (
-          <Alert severity="error" sx={{ mt: 1 }}>
+          <Typography variant="caption" color="error" title={pipeline.error} sx={{ mt: 0.5 }}>
             {pipeline.error}
-          </Alert>
+          </Typography>
         )}
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
-          <Button
-            variant="contained"
-            disabled={Boolean(pipeline.error)}
-            onClick={() => openPipelineRun(catalogue.source ?? catalogue.name, pipeline.name)}
-          >
-            {t('pipeline.review-and-launch')}
-          </Button>
+        <Box sx={{ flex: 1 }} />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
+          <Chip
+            size="small"
+            variant="outlined"
+            label={t('pipeline.stage-count', { count: pipeline.steps?.length ?? 0 })}
+            sx={{ color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}
+          />
         </Box>
       </Paper>
     </Grid>
@@ -866,6 +897,7 @@ function CatalogueCard({
                 key={pipeline.name}
                 catalogue={catalogue}
                 pipeline={pipeline}
+                scheme={catalogue?.scheme || {}}
                 openPipelineRun={openPipelineRun}
               />
             ))}

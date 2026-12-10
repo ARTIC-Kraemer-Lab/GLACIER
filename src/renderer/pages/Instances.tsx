@@ -23,8 +23,7 @@ import {
   FormControl,
   InputLabel,
   FormControlLabel,
-  Checkbox,
-  Paper
+  Checkbox
 } from '@mui/material';
 import Accordion from '@mui/material/Accordion';
 import AccordionSummary from '@mui/material/AccordionSummary';
@@ -358,6 +357,136 @@ const InstanceAccordion = React.memo(function InstanceAccordion({
   );
 });
 
+const pipelineStatusColor = (status: string | undefined) => {
+  switch (status) {
+    case 'completed':
+      return 'success';
+    case 'running':
+      return 'info';
+    case 'waiting':
+      return 'warning';
+    case 'failed':
+      return 'error';
+    default:
+      return 'default';
+  }
+};
+
+const PipelineAccordion = React.memo(function PipelineAccordion({
+  run,
+  expanded,
+  onToggle,
+  setItem
+}: {
+  run: any;
+  expanded: boolean;
+  onToggle: (name: string | null) => void;
+  setItem: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const key = `pipeline:${run.id}`;
+  const completed = run.steps.filter((step: any) => step.status === 'completed').length;
+  const total = run.steps.length;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+  return (
+    <Accordion
+      expanded={expanded}
+      onChange={(_event, isExpanded) => onToggle(isExpanded ? key : null)}
+      sx={{ '&:before': { display: 'none' } }}
+    >
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%', pr: 2 }}>
+          <Chip
+            label={t(`pipeline.statuses.${run.status}`) || run.status}
+            color={pipelineStatusColor(run.status) as any}
+            size="small"
+            variant="outlined"
+            sx={{ width: 80, flexShrink: 0, fontWeight: 500 }}
+          />
+          <Typography
+            sx={{
+              width: 180,
+              flexShrink: 0,
+              fontWeight: 500,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {run.name}
+          </Typography>
+          <Typography
+            sx={{
+              width: 180,
+              flexShrink: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap'
+            }}
+            color="text.secondary"
+          >
+            {t('pipeline.badge')}
+          </Typography>
+          <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <LinearProgress
+              variant="determinate"
+              value={percent}
+              sx={{
+                flex: 1,
+                height: 8,
+                borderRadius: 4,
+                '& .MuiLinearProgress-bar': { borderRadius: 4 }
+              }}
+            />
+            <Typography variant="body2" sx={{ minWidth: 72, textAlign: 'right' }}>
+              {completed}/{total}
+            </Typography>
+            {run.status === 'waiting' && (
+              <Chip
+                size="small"
+                color="warning"
+                label={t('pipeline.awaiting-continue')}
+                sx={{ flexShrink: 0 }}
+              />
+            )}
+          </Box>
+        </Box>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pl: 1, pr: 1 }}>
+          <List dense>
+            {run.steps.map((step: any) => (
+              <ListItem key={step.id} disableGutters>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={pipelineStatusColor(step.status) as any}
+                  label={t(`pipeline.step-statuses.${step.status}`) || step.status}
+                  sx={{ width: 88, mr: 1 }}
+                />
+                <ListItemText primary={step.id} secondary={step.workflowName} />
+              </ListItem>
+            ))}
+          </List>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+            <Button variant="outlined" size="small" onClick={() => setItem(key)}>
+              {t('instances.view_details')}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => API.openPipelineOutput(run.id)}
+            >
+              {t('instances.open_output_folder')}
+            </Button>
+          </Box>
+        </Box>
+      </AccordionDetails>
+    </Accordion>
+  );
+});
+
 export default function InstancesPage({
   instancesList,
   pipelineRuns = [],
@@ -646,35 +775,13 @@ export default function InstancesPage({
             <Box>
               {sortedList.map((entry) =>
                 entry.kind === 'pipeline' ? (
-                  <Paper
+                  <PipelineAccordion
                     key={`pipeline-${entry.id}`}
-                    variant="outlined"
-                    sx={{ display: 'flex', alignItems: 'center', gap: 2, p: 1.5, mb: 1, cursor: 'pointer' }}
-                    onClick={() => setItem(`pipeline:${entry.id}`)}
-                  >
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      color={statusColor(entry.status) as any}
-                      label={t(`pipeline.statuses.${entry.status}`) || entry.status}
-                      sx={{ width: 96, fontWeight: 500 }}
-                    />
-                    <Typography sx={{ width: 220, fontWeight: 500 }} noWrap>
-                      {entry.name}
-                    </Typography>
-                    <Chip size="small" label={t('pipeline.badge')} />
-                    <Typography color="text.secondary" sx={{ flex: 1 }} noWrap>
-                      {t('pipeline.stage-summary', {
-                        completed: entry.run.steps.filter((step: any) => step.status === 'completed')
-                          .length,
-                        total: entry.run.steps.length
-                      })}
-                    </Typography>
-                    {entry.status === 'waiting' && (
-                      <Chip size="small" color="warning" label={t('pipeline.awaiting-continue')} />
-                    )}
-                    <ExpandMoreIcon sx={{ transform: 'rotate(-90deg)' }} />
-                  </Paper>
+                    run={entry.run}
+                    expanded={expandedAccordion === `pipeline:${entry.id}`}
+                    onToggle={setExpandedAccordion}
+                    setItem={setItem}
+                  />
                 ) : (
                   <InstanceAccordion
                     key={entry.name}
