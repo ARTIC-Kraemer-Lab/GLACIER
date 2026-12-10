@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 const TIMEOUT_10s = 10_000;
 const TIMEOUT_30s = 30_000;
 
-async function setupLocalCollections(page: Page): Promise<void> {
+async function setupLocalCollections(page: Page, opts: { includeWorkflows?: boolean } = {}): Promise<void> {
   const base = path.resolve(path.join(__dirname, '..', 'test-data'));
   const collectionsPath = path.resolve(
     path.join(os.tmpdir(), `GLACIER-pipeline-config-${Date.now()}`)
@@ -19,9 +19,11 @@ async function setupLocalCollections(page: Page): Promise<void> {
   fs.cpSync(path.join(base, 'catalogues'), path.join(collectionsPath, 'catalogues'), {
     recursive: true
   });
-  fs.cpSync(path.join(base, 'workflows'), path.join(collectionsPath, 'workflows'), {
-    recursive: true
-  });
+  if (opts.includeWorkflows !== false) {
+    fs.cpSync(path.join(base, 'workflows'), path.join(collectionsPath, 'workflows'), {
+      recursive: true
+    });
+  }
   const docsPath = path.resolve(path.join(os.tmpdir(), `GLACIER-pipeline-docs-${Date.now()}`));
   fs.mkdirSync(docsPath, { recursive: true });
 
@@ -88,6 +90,25 @@ test('pipeline preflight blocks missing required inputs', async ({ page }, testI
     timeout: TIMEOUT_10s
   });
   await expect(page.getByRole('button', { name: 'Start pipeline' })).toBeVisible();
+});
+
+test('pipeline card exposes missing workflow prerequisites', async ({ page }, testInfo) => {
+  test.skip(
+    testInfo.project.name !== 'Web (chromium)' && testInfo.project.name !== 'Electron',
+    'Pipeline install state is covered on Chromium and Electron only'
+  );
+  await setupLocalCollections(page, { includeWorkflows: false });
+  await page.click('#sidebar-library-button');
+
+  await expect(page.getByText(/workflow\(s\) not installed/).first()).toBeVisible({
+    timeout: TIMEOUT_10s
+  });
+  const install = page.getByRole('button', { name: 'Install required workflows' }).first();
+  await expect(install).toBeVisible();
+
+  await page.getByText('emit-consume (auto)', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Start pipeline' })).toHaveCount(0);
+  await expect(install).toBeVisible();
 });
 
 test('pipeline checkpoint pauses and continues', async ({ page }, testInfo) => {

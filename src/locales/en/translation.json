@@ -475,6 +475,8 @@
       "cancelled": "Cancelled",
       "skipped": "Skipped"
     },
-    "delete-outputs": "Also delete the pipeline output folder"
+    "delete-outputs": "Also delete the pipeline output folder",
+    "missing-workflows": "{{count}} workflow(s) not installed",
+    "install-required": "Install required workflows"
   }
 }

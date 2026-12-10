@@ -471,6 +471,8 @@
       "cancelled": "Annulé",
       "skipped": "Ignoré"
     },
-    "delete-outputs": "Supprimer également le dossier de sortie du pipeline"
+    "delete-outputs": "Supprimer également le dossier de sortie du pipeline",
+    "missing-workflows": "{{count}} workflow(s) non installé(s)",
+    "install-required": "Installer les workflows requis"
   }
 }

@@ -41,3 +41,19 @@ Open **Library**. The User collection includes:
 7. Return to **Instances** and check the pipeline rows and waiting badge.
 
 The bundled review fixtures are intentionally small so stages complete quickly.
+
+## Org-local test catalogue
+
+A second, org-local catalogue is available for testing the external install
+flow:
+
+<https://github.com/ARTIC-Kraemer-Lab/glacier-test-catalogue>
+
+It references two tiny org-local workflows:
+
+- `ARTIC-Kraemer-Lab/glacier-test-emit`
+- `ARTIC-Kraemer-Lab/glacier-test-consume`
+
+Use **Library → Actions → Add catalogue** to add it. The pipeline cards should
+show that their workflows are not installed; use the card's **Install required
+workflows** action, then launch the test pipelines.

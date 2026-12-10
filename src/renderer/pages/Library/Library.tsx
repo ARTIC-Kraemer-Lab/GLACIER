@@ -566,15 +566,40 @@ function SectionCard({
   );
 }
 
-function PipelineCard({ catalogue, pipeline, openPipelineRun, scheme = {} }) {
+function PipelineCard({
+  catalogue,
+  pipeline,
+  openPipelineRun,
+  requestInstallWorkflows,
+  scheme = {}
+}) {
   const { t } = useTranslation();
-  const disabled = Boolean(pipeline.error);
+  const missing = pipeline.install?.missing ?? [];
+  const disabled = Boolean(pipeline.error) || !pipeline.install?.ready;
+  const canInstall = missing.length > 0;
+
+  const installMissing = (event) => {
+    event.stopPropagation();
+    requestInstallWorkflows(
+      missing.map((entry) => ({
+        id: `${entry.repo}@${entry.version}`,
+        repo: entry.repo,
+        version: entry.version,
+        sourceVersion: entry.version === 'latest' ? 'latest' : undefined
+      }))
+    );
+  };
+
   return (
     <Grid size={{ xs: 12, sm: 6, md: 4 }}>
       <Paper
         id={`card-pipeline-${pipeline.name}`}
         variant="outlined"
-        onClick={disabled ? undefined : () => openPipelineRun(catalogue.source ?? catalogue.name, pipeline.name)}
+        onClick={
+          disabled
+            ? undefined
+            : () => openPipelineRun(catalogue.source ?? catalogue.name, pipeline.name)
+        }
         sx={{
           p: 1,
           height: '100%',
@@ -622,6 +647,18 @@ function PipelineCard({ catalogue, pipeline, openPipelineRun, scheme = {} }) {
             {pipeline.error}
           </Typography>
         )}
+        {!pipeline.error && missing.length > 0 && (
+          <Typography
+            variant="caption"
+            color="warning.main"
+            title={missing
+              .map((entry) => `${entry.stepId}: ${entry.workflow} (${entry.repo})`)
+              .join('\n')}
+            sx={{ mt: 0.5 }}
+          >
+            {t('pipeline.missing-workflows', { count: missing.length })}
+          </Typography>
+        )}
         <Box sx={{ flex: 1 }} />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
           <Chip
@@ -630,6 +667,23 @@ function PipelineCard({ catalogue, pipeline, openPipelineRun, scheme = {} }) {
             label={t('pipeline.stage-count', { count: pipeline.steps?.length ?? 0 })}
             sx={{ color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}
           />
+          {canInstall && (
+            <Button
+              size="small"
+              variant="contained"
+              sx={{
+                ml: 'auto',
+                flexShrink: 0,
+                color: scheme['control-fg'] ?? undefined,
+                background: scheme['control-bg'] ?? undefined,
+                fontFamily: scheme['font-family'] ?? 'inherit',
+                fontSize: scheme['font-size'] ?? 'inherit'
+              }}
+              onClick={installMissing}
+            >
+              {t('pipeline.install-required')}
+            </Button>
+          )}
         </Box>
       </Paper>
     </Grid>
@@ -899,6 +953,7 @@ function CatalogueCard({
                 pipeline={pipeline}
                 scheme={catalogue?.scheme || {}}
                 openPipelineRun={openPipelineRun}
+                requestInstallWorkflows={requestInstallWorkflows}
               />
             ))}
           </Grid>
