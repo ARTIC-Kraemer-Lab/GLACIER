@@ -16,6 +16,8 @@ type Row =
   | { t: 'completed'; ts: string; p: string; s: string }
   | { t: 'error'; ts: string; p: string }
   | { t: 'aborted'; ts: string; cause: string }
+  | { t: 'config_error'; ts: string }
+  | { t: 'launch_error'; ts: string; p: string }
   | { t: 'wf_done'; ts: string };
 
 const RES = [
@@ -36,6 +38,7 @@ const RES = [
   { t: 'error' as const, re: /Error executing process > '([^']+)'/ },
   { t: 'aborted' as const, re: /Session aborted -- Cause:\s*(.+)/ },
   { t: 'config_error' as const, re: /ERROR.*Config parsing failed/ },
+  { t: 'launch_error' as const, re: /ERROR nextflow\.cli\.Launcher\s*-\s*(.+)/ },
   { t: 'wf_done' as const, re: /Workflow completed/ }
 ];
 
@@ -262,6 +265,13 @@ export async function readNextflowLog(logFilePath: string) {
             time: ts,
             status: WorkflowStatus.Failed,
             cause: 'Config parsing failed'
+          });
+          break;
+        case 'launch_error':
+          progress['workflow'].push({
+            time: ts,
+            status: WorkflowStatus.Failed,
+            cause: m[1]
           });
           break;
         case 'wf_done':

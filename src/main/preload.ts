@@ -176,6 +176,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('export-catalogue', name, path),
   createCatalogueFromFile: (filePath: string) =>
     ipcRenderer.invoke('create-catalogue-from-file', filePath),
+  getPipelineDefinitions: () => ipcRenderer.invoke('get-pipeline-definitions'),
+  listPipelineRuns: () => ipcRenderer.invoke('list-pipeline-runs'),
+  listRuns: (opts?: any) => ipcRenderer.invoke('list-runs', opts),
+  getPipelineRun: (runId: string) => ipcRenderer.invoke('get-pipeline-run', runId),
+  createPipelineRun: (catalogue: string, name: string, opts?: any) =>
+    ipcRenderer.invoke('create-pipeline-run', catalogue, name, opts),
+  startPipelineRun: (runId: string) => ipcRenderer.invoke('start-pipeline-run', runId),
+  continuePipelineRun: (runId: string, opts?: any) =>
+    ipcRenderer.invoke('continue-pipeline-run', runId, opts),
+  cancelPipelineRun: (runId: string) => ipcRenderer.invoke('cancel-pipeline-run', runId),
+  retryPipelineRunFromStage: (runId: string, stepId: string) =>
+    ipcRenderer.invoke('retry-pipeline-run-from-stage', runId, stepId),
+  deletePipelineRun: (runId: string, opts?: any) =>
+    ipcRenderer.invoke('delete-pipeline-run', runId, opts),
+  validatePipelineRun: (runId: string) => ipcRenderer.invoke('validate-pipeline-run', runId),
+  savePipelineStageProfile: (runId: string, stepId: string, profile: string) =>
+    ipcRenderer.invoke('save-pipeline-stage-profile', runId, stepId, profile),
+  openPipelineOutput: (runId: string) => ipcRenderer.invoke('open-pipeline-output', runId),
+  getPipelineRunDiskUsage: (runId: string) =>
+    ipcRenderer.invoke('get-pipeline-run-disk-usage', runId),
   getTheme: () => ipcRenderer.invoke('get-theme'),
   checkForUpdate: () => ipcRenderer.invoke('check-for-update')
 });
