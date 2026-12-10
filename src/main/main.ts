@@ -1,10 +1,11 @@
-import { app, screen, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import { app, screen, BrowserWindow, ipcMain, dialog, shell, Tray, Menu, nativeImage } from 'electron';
 import * as path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { registerIpcHandlers, call } from './ipc-handlers.js';
 import { Collection } from './collection.js';
 import { installConsoleCapture } from './app-log.js';
+import { settings } from './settings.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,6 +14,7 @@ installConsoleCapture();
 
 let win: BrowserWindow | null = null;
 let quitting = false;
+let tray: Tray | null = null;
 
 /**
  * Append a crash report to the log directory so failures can be diagnosed in
@@ -127,6 +129,56 @@ function focusOrCreateWindow() {
   existing.focus();
 }
 
+function hasActivePipelines(): boolean {
+  try {
+    return Collection.getInstance().pipeline_runs.some(
+      (run) => run.status === 'running' || run.status === 'waiting' || run.status === 'ready'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function shouldKeepRunning(): boolean {
+  try {
+    return settings.get('keepRunningInBackground') === true || hasActivePipelines();
+  } catch {
+    return false;
+  }
+}
+
+function ensureTray(): void {
+  if (tray) return;
+  const iconPath = path.join(app.getAppPath(), 'icons', 'png', '256x256.png');
+  const image = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
+  try {
+    tray = new Tray(image.isEmpty() ? nativeImage.createEmpty() : image);
+  } catch (err) {
+    console.error('Failed to create tray icon:', err);
+    return;
+  }
+  const active = hasActivePipelines();
+  tray.setToolTip('GLACIER');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open GLACIER', click: () => focusOrCreateWindow() },
+      {
+        label: active ? 'Pipelines are still running' : 'No active pipelines',
+        enabled: false
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit GLACIER',
+        click: () => {
+          quitting = true;
+          app.quit();
+        }
+      }
+    ])
+  );
+  tray.on('click', () => focusOrCreateWindow());
+}
+
 function createWindow(): void {
   if (quitting) return;
 
@@ -199,7 +251,16 @@ if (!gotLock) {
   });
 
   app.on('window-all-closed', () => {
+    if (shouldKeepRunning()) {
+      ensureTray();
+      return;
+    }
     if (process.platform !== 'darwin') app.quit();
+  });
+
+  app.on('will-quit', () => {
+    tray?.destroy();
+    tray = null;
   });
 
   ipcMain.handle('pick-file', async (_evt, opts?: { filters?: Electron.FileFilter[] }) => {

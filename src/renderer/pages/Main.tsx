@@ -14,7 +14,8 @@ import {
   DialogContent,
   DialogActions,
   TextField,
-  Button
+  Button,
+  Chip
 } from '@mui/material';
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels';
 import LibraryIcon from '@mui/icons-material/Apps';
@@ -29,6 +30,7 @@ import CatalogueLoadingResultsDialog from './CatalogueLoadingResultsDialog';
 import InstancesPage from './Instances';
 import SettingsPage from './Settings/Settings';
 import UpdateBanner from '../components/UpdateBanner';
+import PipelineCheckpointDialog from '../components/PipelineCheckpointDialog';
 import { SettingsKey } from '../../types/settings.js';
 import { API } from '../services/api.js';
 import { recordAppLog } from '../services/appLog.js';
@@ -58,6 +60,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
   const [drawerOpen] = useState(true);
   const [view, setView] = useState<navbar_page>('library');
   const [instancesList, setInstancesList] = useState([]);
+  const [pipelineRuns, setPipelineRuns] = useState([]);
   const [log, setLog] = useState([]);
   const [severity, setSeverity] = useState<severityLevels>('info');
   const [message, setMessage] = useState('');
@@ -128,6 +131,15 @@ export default function MainPage({ darkMode, setDarkMode }) {
       );
     } catch (err: any) {
       recordAppLog(`Could not refresh instances: ${err?.message ?? String(err)}`, 'warn');
+    }
+  }, []);
+
+  const refreshPipelineRuns = useCallback(async () => {
+    try {
+      const result = await API.listPipelineRuns();
+      if (result.ok) setPipelineRuns(result.data ?? []);
+    } catch (err: any) {
+      recordAppLog(`Could not refresh pipelines: ${err?.message ?? String(err)}`, 'warn');
     }
   }, []);
 
@@ -267,8 +279,16 @@ export default function MainPage({ darkMode, setDarkMode }) {
         })`
       );
       refreshInstancesList();
+      refreshPipelineRuns();
     })();
   }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      refreshPipelineRuns();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [refreshPipelineRuns]);
 
   // Opening a workflow no longer creates an instance on disk. A draft is shown
   // instead and only materialised on first edit or launch, so browsing the
@@ -293,6 +313,49 @@ export default function MainPage({ darkMode, setDarkMode }) {
     });
     setView('instances');
     setItem(DRAFT_INSTANCE_ID);
+  };
+
+  const openPipelineRun = async (catalogueSource, pipelineName) => {
+    let result;
+    try {
+      result = await API.createPipelineRun(catalogueSource, pipelineName);
+    } catch (err: any) {
+      logMessage(`Failed to open pipeline: ${err?.message ?? 'Unknown error'}`, 'error');
+      return;
+    }
+    if (!result.ok) {
+      logMessage(`Failed to open pipeline: ${result.error?.message ?? 'Unknown error'}`, 'error');
+      return;
+    }
+    const run = result.data;
+    setView('instances');
+    setItem(`pipeline:${run.id}`);
+    refreshPipelineRuns();
+    refreshInstancesList();
+  };
+
+  const continueWaitingPipeline = async (runId, unattended = false) => {
+    const result = await API.continuePipelineRun(runId, { unattended });
+    if (!result.ok) {
+      logMessage(`Failed to continue pipeline: ${result.error?.message ?? 'Unknown error'}`, 'error');
+    }
+    refreshPipelineRuns();
+    refreshInstancesList();
+  };
+
+  const reviewWaitingPipeline = async (runId) => {
+    setView('instances');
+    setItem(`pipeline:${runId}`);
+    refreshPipelineRuns();
+  };
+
+  const stopWaitingPipeline = async (runId) => {
+    const result = await API.cancelPipelineRun(runId);
+    if (!result.ok) {
+      logMessage(`Failed to stop pipeline: ${result.error?.message ?? 'Unknown error'}`, 'error');
+    }
+    refreshPipelineRuns();
+    refreshInstancesList();
   };
 
   // Create the draft's instance on disk, keeping the reserved name and the
@@ -563,7 +626,22 @@ export default function MainPage({ darkMode, setDarkMode }) {
               <ListItemIcon>
                 <InstancesIcon />
               </ListItemIcon>
-              {drawerOpen && <ListItemText primary={t('sidebar.instances')} />}
+              {drawerOpen && (
+                <ListItemText
+                  primary={
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <span>{t('sidebar.instances')}</span>
+                      {pipelineRuns.filter((run) => run.status === 'waiting').length > 0 && (
+                        <Chip
+                          size="small"
+                          color="warning"
+                          label={pipelineRuns.filter((run) => run.status === 'waiting').length}
+                        />
+                      )}
+                    </Box>
+                  }
+                />
+              )}
             </ListItemButton>
           </ListItem>
           <ListItem disablePadding>
@@ -580,6 +658,13 @@ export default function MainPage({ darkMode, setDarkMode }) {
           </ListItem>
         </List>
       </Drawer>
+
+      <PipelineCheckpointDialog
+        pipelineRuns={pipelineRuns}
+        onContinue={continueWaitingPipeline}
+        onReview={reviewWaitingPipeline}
+        onStop={stopWaitingPipeline}
+      />
 
       {wslMismatch && !wslMismatchDismissed && (
         <Alert
@@ -613,6 +698,7 @@ export default function MainPage({ darkMode, setDarkMode }) {
               {view === 'library' ? (
                 <LibraryPage
                   createWorkflowInstance={createWorkflowInstance}
+                  openPipelineRun={openPipelineRun}
                   permitAddCatalogues={permitAddCatalogues}
                   permitCatalogueModifications={permitCatalogueModifications}
                   permitImportShards={permitImportShards}
@@ -623,7 +709,9 @@ export default function MainPage({ darkMode, setDarkMode }) {
               ) : view === 'instances' ? (
                 <InstancesPage
                   instancesList={instancesList}
+                  pipelineRuns={pipelineRuns}
                   refreshInstancesList={refreshInstancesList}
+                  refreshPipelineRuns={refreshPipelineRuns}
                   logMessage={logMessage}
                   item={item}
                   setItem={setItem}

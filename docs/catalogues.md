@@ -138,11 +138,35 @@ categories:
 | `hidden` | Parameters hidden from the form (still visible with **Show hidden params**) |
 | `properties` | Patches any property in the workflow schema (description, enum, ...) |
 | `categories` | Renames, reorders or hides parameters within a schema section |
-| `outputs` | Named outputs reserved for future meta-workflow support |
+| `outputs` | Named output paths, relative to the workflow results folder; used by [pipelines](pipelines.md) |
 
 Hidden parameters are removed from the schema's `required` list so validation is not blocked. Unknown parameter names produce a warning on the Parameters page rather than failing the launch.
 
 A file that contains a complete schema (`$schema`, `allOf`, `$defs`, ...) and none of the directive keys above is used as a full replacement for `nextflow_schema.json`. Prefer patch files: they keep working when the upstream schema adds parameters.
+
+### Pipeline definitions
+
+A catalogue can also define [pipelines](pipelines.md) that chain workflow entries together:
+
+```json
+{
+  "pipelines": [
+    {
+      "name": "QC to BEAST",
+      "steps": [
+        { "id": "qc", "workflow": "QC + IQ-TREE" },
+        {
+          "id": "beast",
+          "workflow": "BEAST",
+          "inputs": { "input_dir": "qc:$outdir" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Pipeline steps reference entries by display name and reuse their catalogue configs. Invalid pipelines are shown with an error on the Library card rather than preventing the rest of the catalogue from loading.
 
 The effective merged schema is snapshotted into the instance directory when the instance is created, so later catalogue edits do not change an existing run.
 

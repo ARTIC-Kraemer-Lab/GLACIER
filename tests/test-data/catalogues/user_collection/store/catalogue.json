@@ -36,7 +36,8 @@
           "name": "outdir",
           "description": "Writes results to a custom output directory.",
           "repo": "glacier/outdir",
-          "version": "main"
+          "version": "main",
+          "config": "configs/outdir.yaml"
         },
         {
           "name": "low-resources",
@@ -55,6 +56,20 @@
           "description": "Container task that ignores TERM/INT, used to verify cancellation and container cleanup.",
           "repo": "glacier/cancel-docker",
           "version": "main"
+        },
+        {
+          "name": "consumer-a",
+          "description": "Consumes a file from a previous stage.",
+          "repo": "glacier/consume",
+          "version": "main",
+          "config": "configs/consume.yaml"
+        },
+        {
+          "name": "consumer-b",
+          "description": "Second consumer for branch tests.",
+          "repo": "glacier/consume",
+          "version": "main",
+          "config": "configs/consume.yaml"
         }
       ]
     },
@@ -68,6 +83,130 @@
           "repo": "glacier/sleep",
           "version": "main",
           "config": "configs/sleep-short.yaml"
+        }
+      ]
+    }
+  ],
+  "pipelines": [
+    {
+      "name": "emit-consume (auto)",
+      "description": "Two-stage auto pipeline used for review and tests.",
+      "checkpoint": "auto",
+      "steps": [
+        {
+          "id": "emit",
+          "workflow": "outdir"
+        },
+        {
+          "id": "consume",
+          "workflow": "consumer-a",
+          "inputs": {
+            "input_file": "emit:output"
+          }
+        }
+      ]
+    },
+    {
+      "name": "emit-consume (checkpoint)",
+      "description": "Same chain with a confirmation before the second stage.",
+      "checkpoint": "auto",
+      "steps": [
+        {
+          "id": "emit",
+          "workflow": "outdir"
+        },
+        {
+          "id": "consume",
+          "workflow": "consumer-a",
+          "inputs": {
+            "input_file": "emit:output"
+          },
+          "checkpoint": "ask"
+        }
+      ]
+    },
+    {
+      "name": "branching consumers",
+      "description": "One producer feeding two consumers.",
+      "checkpoint": "auto",
+      "steps": [
+        {
+          "id": "emit",
+          "workflow": "outdir"
+        },
+        {
+          "id": "consumer-a",
+          "workflow": "consumer-a",
+          "inputs": {
+            "input_file": "emit:output"
+          }
+        },
+        {
+          "id": "consumer-b",
+          "workflow": "consumer-b",
+          "inputs": {
+            "input_file": "emit:output"
+          }
+        }
+      ]
+    },
+    {
+      "name": "failure chain",
+      "description": "Fails on the first stage and blocks the second.",
+      "checkpoint": "auto",
+      "steps": [
+        {
+          "id": "fail",
+          "workflow": "exit1"
+        },
+        {
+          "id": "after",
+          "workflow": "sleep",
+          "needs": [
+            "fail"
+          ],
+          "params": {
+            "sleep_time": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "required input",
+      "description": "First stage requires a file before the pipeline can start.",
+      "checkpoint": "auto",
+      "steps": [
+        {
+          "id": "consume",
+          "workflow": "consumer-a"
+        },
+        {
+          "id": "emit",
+          "workflow": "outdir",
+          "needs": [
+            "consume"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cancel chain",
+      "description": "Long first stage for cancellation testing.",
+      "checkpoint": "auto",
+      "steps": [
+        {
+          "id": "wait",
+          "workflow": "sleep",
+          "params": {
+            "sleep_time": 30
+          }
+        },
+        {
+          "id": "after",
+          "workflow": "outdir",
+          "needs": [
+            "wait"
+          ]
         }
       ]
     }
