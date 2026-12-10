@@ -173,51 +173,55 @@ describe('pipeline-config', () => {
   });
 
   describe('runtime resolution', () => {
-    const run = () => ({
-      groupDir: '/output/pipeline/run',
-      steps: [
-        {
-          id: 'first',
-          outputsDir: '/output/pipeline/run/first',
-          instancePath: '/config/instances/first',
-          outputs: { tree: 'results/tree.nwk', dir: 'results' },
-          inputBindings: {},
-          definition: undefined
-        },
-        {
-          id: 'second',
-          outputsDir: '/output/pipeline/run/second',
-          instancePath: '/config/instances/second',
-          outputs: {},
-          inputBindings: {},
-          definition: undefined
-        }
-      ],
-      definition: {
-        name: 'chain',
+    const run = () => {
+      const groupDir = path.join(tmpDir, 'output', 'pipeline', 'run');
+      return {
+        groupDir,
         steps: [
-          { id: 'first', workflow: 'producer' },
+          {
+            id: 'first',
+            outputsDir: path.join(groupDir, 'first'),
+            instancePath: path.join(tmpDir, 'config', 'instances', 'first'),
+            outputs: { tree: 'results/tree.nwk', dir: 'results' },
+            inputBindings: {},
+            definition: undefined
+          },
           {
             id: 'second',
-            workflow: 'consumer',
-            inputs: {
-              tree: 'first:tree',
-              dir: 'first:$outdir',
-              instance: 'first:$instance',
-              group: '$group'
-            }
+            outputsDir: path.join(groupDir, 'second'),
+            instancePath: path.join(tmpDir, 'config', 'instances', 'second'),
+            outputs: {},
+            inputBindings: {},
+            definition: undefined
           }
-        ]
-      }
-    });
+        ],
+        definition: {
+          name: 'chain',
+          steps: [
+            { id: 'first', workflow: 'producer' },
+            {
+              id: 'second',
+              workflow: 'consumer',
+              inputs: {
+                tree: 'first:tree',
+                dir: 'first:$outdir',
+                instance: 'first:$instance',
+                group: '$group'
+              }
+            }
+          ]
+        }
+      };
+    };
 
     it('resolves named outputs, folders and reserved references', () => {
       const value = run();
+      const firstDir = path.join(value.groupDir, 'first');
       expect(resolvePipelineInputs(value, 'second')).toEqual({
-        tree: '/output/pipeline/run/first/results/tree.nwk',
-        dir: '/output/pipeline/run/first',
-        instance: '/config/instances/first',
-        group: '/output/pipeline/run'
+        tree: path.join(firstDir, 'results', 'tree.nwk'),
+        dir: firstDir,
+        instance: path.join(tmpDir, 'config', 'instances', 'first'),
+        group: value.groupDir
       });
     });
 
