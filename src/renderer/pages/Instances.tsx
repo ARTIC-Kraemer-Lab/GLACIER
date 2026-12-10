@@ -23,7 +23,8 @@ import {
   FormControl,
   InputLabel,
   FormControlLabel,
-  Checkbox
+  Checkbox,
+  Paper
 } from '@mui/material';
 import Accordion from '@mui/material/Accordion';
 import AccordionSummary from '@mui/material/AccordionSummary';

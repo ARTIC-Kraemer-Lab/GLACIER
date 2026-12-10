@@ -8,7 +8,9 @@ the pipeline engine decides when to launch it and which upstream outputs to
 pass to it.
 
 Pipelines are defined in `catalogue.json`. They reuse the per-entry configs
-introduced for catalogue schema overrides, including the `outputs` map.
+introduced for catalogue schema overrides, including the `outputs` map. On the
+Library page, each catalogue card shows its pipelines in a dedicated
+**Pipelines** section above the workflow sections.
 
 ## Defining a pipeline
 
