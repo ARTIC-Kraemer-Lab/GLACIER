@@ -9,9 +9,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, macos-26-intel]
+        include:
+          - os: ubuntu-latest
+            timeout: 45
+          - os: macos-latest
+            timeout: 45
+          - os: macos-26-intel
+            timeout: 60
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.timeout }}
 
     steps:
       - uses: actions/checkout@v7

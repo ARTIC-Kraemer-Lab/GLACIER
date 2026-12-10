@@ -27,27 +27,35 @@ async function setupLocalCollections(page: Page, opts: { includeWorkflows?: bool
   const docsPath = path.resolve(path.join(os.tmpdir(), `GLACIER-pipeline-docs-${Date.now()}`));
   fs.mkdirSync(docsPath, { recursive: true });
 
-  // The first page in a fresh web session can show either the welcome/setup
-  // dialog or the storage-locations dialog. Dismiss it before using Settings.
-  const continueButton = page.locator('#setup-continue-button');
-  if (await continueButton.isVisible().catch(() => false)) {
-    await page.fill('#setup-config-folder', collectionsPath);
-    await page.fill('#setup-documents-folder', docsPath);
-    await continueButton.click({ force: true });
-    await expect(page.locator('#setup-continue-button')).toBeHidden({ timeout: TIMEOUT_30s });
-  }
-
-  await page.click('#sidebar-settings-button');
-  await page.click('#settings-general-panel');
-  await page.click('#settings-reopen-setup');
-  const dialog = page.getByRole('dialog', { name: /Storage locations|Welcome to GLACIER/ });
-  await expect(dialog).toBeVisible({ timeout: TIMEOUT_10s });
-  await page.waitForTimeout(500);
-  await page.fill('#setup-config-folder', collectionsPath);
-  await page.fill('#setup-documents-folder', docsPath);
-  await expect(page.locator('#setup-config-folder')).toHaveValue(collectionsPath);
-  await page.click('#setup-continue-button');
-  await expect(dialog).toBeHidden({ timeout: TIMEOUT_30s });
+  // Configure the library directly instead of driving the storage-locations
+  // dialog. The dialog is timing-sensitive on slow CI runners and can overlap
+  // the first Settings click.
+  await page.evaluate(
+    async ({ configPath, documentsPath }) => {
+      const api = (window as any).electronAPI;
+      if (api) {
+        await api.setConfigPath(configPath);
+        await api.setDocumentsPath(documentsPath);
+        await api.init();
+        return;
+      }
+      const post = async (url: string, body: unknown) => {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+        return response.json();
+      };
+      await post('/api/set-config-path', { path: configPath });
+      await post('/api/set-documents-path', { path: documentsPath });
+      await post('/api/init', {});
+    },
+    { configPath: collectionsPath, documentsPath: docsPath }
+  );
+  await page.reload();
+  await expect(page.locator('#sidebar-library-button')).toBeVisible({ timeout: TIMEOUT_30s });
 }
 
 async function openPipeline(page: Page, name: string): Promise<void> {
@@ -58,11 +66,7 @@ async function openPipeline(page: Page, name: string): Promise<void> {
   });
 }
 
-test('pipeline auto-executes stages and groups their outputs', async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'Web (chromium)' && testInfo.project.name !== 'Electron',
-    'Pipeline execution is covered on Chromium and Electron only'
-  );
+test('pipeline auto-executes stages and groups their outputs', async ({ page }) => {
   test.setTimeout(120_000);
   await setupLocalCollections(page);
   await openPipeline(page, 'emit-consume (auto)');
@@ -74,11 +78,7 @@ test('pipeline auto-executes stages and groups their outputs', async ({ page }, 
   await expect(page.getByText('consume', { exact: true }).first()).toBeVisible();
 });
 
-test('pipeline preflight blocks missing required inputs', async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'Web (chromium)' && testInfo.project.name !== 'Electron',
-    'Pipeline validation is covered on Chromium and Electron only'
-  );
+test('pipeline preflight blocks missing required inputs', async ({ page }) => {
   await setupLocalCollections(page);
   await openPipeline(page, 'required input');
 
@@ -92,11 +92,7 @@ test('pipeline preflight blocks missing required inputs', async ({ page }, testI
   await expect(page.getByRole('button', { name: 'Start pipeline' })).toBeVisible();
 });
 
-test('pipeline card exposes missing workflow prerequisites', async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'Web (chromium)' && testInfo.project.name !== 'Electron',
-    'Pipeline install state is covered on Chromium and Electron only'
-  );
+test('pipeline card exposes missing workflow prerequisites', async ({ page }) => {
   await setupLocalCollections(page, { includeWorkflows: false });
   await page.click('#sidebar-library-button');
 
@@ -114,11 +110,7 @@ test('pipeline card exposes missing workflow prerequisites', async ({ page }, te
   await expect(install).toBeVisible();
 });
 
-test('pipeline checkpoint pauses and continues', async ({ page }, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'Web (chromium)' && testInfo.project.name !== 'Electron',
-    'Checkpoint execution is covered on Chromium and Electron only'
-  );
+test('pipeline checkpoint pauses and continues', async ({ page }) => {
   test.setTimeout(120_000);
   await setupLocalCollections(page);
   await openPipeline(page, 'emit-consume (checkpoint)');
