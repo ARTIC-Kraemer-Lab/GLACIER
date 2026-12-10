@@ -38,6 +38,7 @@ import { WorkflowStatus } from '../../types/types';
 import { SettingsKey } from '../../types/settings';
 import MonitorPage from './Monitor/Monitor';
 import ParametersPage from './Parameters/Parameters';
+import PipelineRunPage from './Pipelines/PipelineRunPage';
 import CollectDebugDialog from '../components/CollectDebugDialog';
 function formatDiskSize(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -358,7 +359,9 @@ const InstanceAccordion = React.memo(function InstanceAccordion({
 
 export default function InstancesPage({
   instancesList,
+  pipelineRuns = [],
   refreshInstancesList,
+  refreshPipelineRuns = () => {},
   logMessage,
   item,
   setItem,
@@ -520,36 +523,60 @@ export default function InstancesPage({
     }
   }, [item]);
 
+  const pipelineStageIds = useMemo(
+    () =>
+      new Set(
+        pipelineRuns.flatMap((run) =>
+          (run.steps || []).map((step: any) => step.instanceId)
+        )
+      ),
+    [pipelineRuns]
+  );
+
   const sortedList = useMemo(() => {
-    let list = instancesList;
+    const workflows = instancesList
+      .filter((entry) => !pipelineStageIds.has(entry.instance.id))
+      .map((entry) => ({
+        kind: 'workflow' as const,
+        id: entry.instance.id,
+        name: entry.name,
+        workflowName: entry.instance.workflow_version?.name ?? '',
+        status: entry.instance.status ?? '',
+        launchTime: entry.instance.launch_time ?? '',
+        instance: entry.instance
+      }));
+    const pipelines = pipelineRuns.map((run) => ({
+      kind: 'pipeline' as const,
+      id: run.id,
+      name: run.name,
+      workflowName: 'Pipeline',
+      status: run.status,
+      launchTime: run.startedAt ?? run.createdAt ?? '',
+      run
+    }));
+    let list = [...workflows, ...pipelines];
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      list = instancesList.filter((entry) => {
-        const status = entry.instance.status || '';
-        return (
+      list = list.filter(
+        (entry) =>
           entry.name.toLowerCase().includes(q) ||
-          entry.instance.workflow_version.name.toLowerCase().includes(q) ||
-          status.toLowerCase().includes(q)
-        );
-      });
+          entry.workflowName.toLowerCase().includes(q) ||
+          entry.status.toLowerCase().includes(q)
+      );
     }
-    return [...list].sort((a, b) => {
+    return list.sort((a, b) => {
       let cmp: number;
       if (sortBy === 'launch-date') {
-        const tA = a.instance.launch_time ?? '';
-        const tB = b.instance.launch_time ?? '';
-        cmp = tA.localeCompare(tB);
+        cmp = (a.launchTime ?? '').localeCompare(b.launchTime ?? '');
       } else {
-        const wfA = a.instance.workflow_version.name.toLowerCase();
-        const wfB = b.instance.workflow_version.name.toLowerCase();
         cmp =
-          wfA !== wfB
-            ? wfA.localeCompare(wfB)
+          a.workflowName.toLowerCase() !== b.workflowName.toLowerCase()
+            ? a.workflowName.toLowerCase().localeCompare(b.workflowName.toLowerCase())
             : a.name.toLowerCase().localeCompare(b.name.toLowerCase());
       }
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [instancesList, searchQuery, sortBy, sortDir]);
+  }, [instancesList, pipelineRuns, pipelineStageIds, searchQuery, sortBy, sortDir]);
 
   return (
     <Container sx={{ height: '100%' }}>
@@ -616,21 +643,53 @@ export default function InstancesPage({
           {/* Accordion list */}
           {sortedList.length > 0 ? (
             <Box>
-              {sortedList.map((entry) => (
-                <InstanceAccordion
-                  key={entry.name}
-                  instance={entry.instance}
-                  instanceName={entry.name}
-                  workflowName={entry.instance.workflow_version.name}
-                  refreshInstancesList={refreshInstancesList}
-                  setItem={setItem}
-                  setInitialMonitorTab={setInitialMonitorTab}
-                  handleWipeInstance={handleWipeInstance}
-                  expanded={expandedAccordion === entry.name}
-                  onToggle={setExpandedAccordion}
-                  logMessage={logMessage}
-                />
-              ))}
+              {sortedList.map((entry) =>
+                entry.kind === 'pipeline' ? (
+                  <Paper
+                    key={`pipeline-${entry.id}`}
+                    variant="outlined"
+                    sx={{ display: 'flex', alignItems: 'center', gap: 2, p: 1.5, mb: 1, cursor: 'pointer' }}
+                    onClick={() => setItem(`pipeline:${entry.id}`)}
+                  >
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      color={statusColor(entry.status) as any}
+                      label={t(`pipeline.statuses.${entry.status}`) || entry.status}
+                      sx={{ width: 96, fontWeight: 500 }}
+                    />
+                    <Typography sx={{ width: 220, fontWeight: 500 }} noWrap>
+                      {entry.name}
+                    </Typography>
+                    <Chip size="small" label={t('pipeline.badge')} />
+                    <Typography color="text.secondary" sx={{ flex: 1 }} noWrap>
+                      {t('pipeline.stage-summary', {
+                        completed: entry.run.steps.filter((step: any) => step.status === 'completed')
+                          .length,
+                        total: entry.run.steps.length
+                      })}
+                    </Typography>
+                    {entry.status === 'waiting' && (
+                      <Chip size="small" color="warning" label={t('pipeline.awaiting-continue')} />
+                    )}
+                    <ExpandMoreIcon sx={{ transform: 'rotate(-90deg)' }} />
+                  </Paper>
+                ) : (
+                  <InstanceAccordion
+                    key={entry.name}
+                    instance={entry.instance!}
+                    instanceName={entry.name}
+                    workflowName={entry.instance!.workflow_version.name}
+                    refreshInstancesList={refreshInstancesList}
+                    setItem={setItem}
+                    setInitialMonitorTab={setInitialMonitorTab}
+                    handleWipeInstance={handleWipeInstance}
+                    expanded={expandedAccordion === entry.name}
+                    onToggle={setExpandedAccordion}
+                    logMessage={logMessage}
+                  />
+                )
+              )}
             </Box>
           ) : (
             <Container>
@@ -713,6 +772,16 @@ export default function InstancesPage({
             </DialogActions>
           </Dialog>
         </>
+      ) : item.startsWith('pipeline:') ? (
+        <PipelineRunPage
+          runId={item.slice('pipeline:'.length)}
+          instancesList={instancesList}
+          refreshInstancesList={refreshInstancesList}
+          refreshPipelineRuns={refreshPipelineRuns}
+          setItem={setItem}
+          logMessage={logMessage}
+          showHiddenParams={showHiddenParams}
+        />
       ) : draftInstance && item === draftInstance.instance.id ? (
         /* Unmaterialised workflow: nothing exists on disk yet */
         <ParametersPage

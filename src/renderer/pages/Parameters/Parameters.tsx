@@ -105,7 +105,32 @@ export default function ParametersPage({
   onEditComplete,
   onLaunchSuccess,
   startOnParamsTab,
-  ensureInstance
+  ensureInstance,
+  embedded = false,
+  derivedParams,
+  initialProfile,
+  onProfileChange,
+  onValidationChange
+}: {
+  instance: any;
+  defaults?: Record<string, unknown>;
+  managed?: Record<string, unknown>;
+  lastRunFrom?: string | null;
+  initialSchema?: Record<string, any> | null;
+  configWarnings?: string[];
+  entry?: any;
+  refreshInstancesList?: () => void;
+  showHiddenParams?: boolean;
+  logMessage: (message: string, severity?: string) => void;
+  onEditComplete?: () => void;
+  onLaunchSuccess?: (id: string) => void;
+  startOnParamsTab?: boolean;
+  ensureInstance?: (params?: Record<string, unknown>, activate?: boolean) => Promise<any>;
+  embedded?: boolean;
+  derivedParams?: Record<string, unknown>;
+  initialProfile?: string;
+  onProfileChange?: (profile: string) => void;
+  onValidationChange?: (errors: unknown[] | null) => void;
 }) {
   const { t } = useTranslation();
 
@@ -365,7 +390,11 @@ export default function ParametersPage({
       if (!profilesResult.ok) return ['standard'];
       const profiles = profilesResult.data;
       setAllProfiles(profiles || []);
-      setDefaultProfile(defaultProfileFrom(profiles || []));
+      const preferred =
+        initialProfile && (profiles || []).includes(initialProfile)
+          ? initialProfile
+          : defaultProfileFrom(profiles || []);
+      setDefaultProfile(preferred);
       return profiles || ['standard'];
     };
     const get_schema = async (profiles: string[]) => {
@@ -410,6 +439,31 @@ export default function ParametersPage({
           uniqueItems: true,
           default: profiles.includes(defaultProfile) ? [defaultProfile] : []
         };
+      }
+
+      // Values supplied by the pipeline engine (bound inputs, managed outdir)
+      // are read-only for pipeline stages. Remove them from the form schema;
+      // the pipeline page displays them separately.
+      if (derivedParams && Object.keys(derivedParams).length > 0) {
+        const removeKey = (properties: Record<string, any> | undefined) => {
+          if (!properties) return;
+          for (const key of Object.keys(derivedParams)) delete properties[key];
+        };
+        removeKey(schema.properties);
+        for (const def of Object.values(schema.$defs ?? schema.definitions ?? {})) {
+          removeKey((def as any)?.properties);
+        }
+        const pruneRequired = (node: any) => {
+          if (!node || typeof node !== 'object') return;
+          if (Array.isArray(node.required)) {
+            node.required = node.required.filter((key: string) => !(key in derivedParams));
+          }
+          for (const value of Object.values(node)) {
+            if (Array.isArray(value)) value.forEach(pruneRequired);
+            else if (value && typeof value === 'object') pruneRequired(value);
+          }
+        };
+        pruneRequired(schema);
       }
       // Apply schema defaults before the form becomes interactive. JsonForms
       // otherwise emits a programmatic default change on mount, which can
@@ -501,6 +555,21 @@ export default function ParametersPage({
     }
   }, [schema, params]);
 
+  useEffect(() => {
+    if (onValidationChange) onValidationChange(computedErrors);
+  }, [computedErrors, onValidationChange]);
+
+  useEffect(() => {
+    if (!onProfileChange) return;
+    const profile = params?.['profile'];
+    const value = Array.isArray(profile)
+      ? profile.filter(Boolean).join(',')
+      : typeof profile === 'string'
+        ? profile
+        : '';
+    if (value) onProfileChange(value);
+  }, [params?.['profile'], onProfileChange]);
+
   const commitFormChange = (data: Record<string, unknown>) => {
     // JsonForms emits the schema defaults once on mount. If that change
     // arrives after the user has started editing (slow renderer / CI), ignore
@@ -529,6 +598,8 @@ export default function ParametersPage({
           [{instance.name}] {entryName ?? instance.workflow_version.name}
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          {!embedded && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           {permitOverride ? (
             <>
               <ButtonGroup variant="contained">
@@ -601,6 +672,8 @@ export default function ParametersPage({
           {allProfiles.includes('test') && (
             <TestRunDialog allProfiles={allProfiles} onLaunch={onTestLaunchWorkflow} />
           )}
+            </Box>
+          )}
         </Box>
       </Box>
 
@@ -640,6 +713,7 @@ export default function ParametersPage({
         </Alert>
       )}
 
+      {!embedded && (
       <Box sx={{ display: 'flex', alignItems: 'center' }}>
         <Tabs value={tabSelected} onChange={handleTabChange} sx={{ flex: 1 }}>
           <Tab label={t('parameters.info.title')} id="parameters-info-tab" />
@@ -669,6 +743,7 @@ export default function ParametersPage({
           </Box>
         )}
       </Box>
+      )}
 
       <TabPanel value={tabSelected} index={0}>
         <MarkdownRenderer content={readme} basePath={instance.workflow_version.path} />
@@ -680,6 +755,36 @@ export default function ParametersPage({
 
       <TabPanel value={tabSelected} index={2}>
         <Stack spacing={2} sx={{ mt: 1 }}>
+          {embedded && (
+            <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => setResetDialogOpen(true)}
+                disabled={isAtDefaults || isEmpty(schema)}
+              >
+                {t('parameters.defaults')}
+              </Button>
+              <Button variant="outlined" size="small" onClick={onLoadParams}>
+                {t('parameters.load-params')}
+              </Button>
+              <Button variant="outlined" size="small" onClick={onSaveParams}>
+                {t('parameters.save-params')}
+              </Button>
+            </Box>
+          )}
+          {derivedParams && Object.keys(derivedParams).length > 0 && (
+            <Alert severity="info" icon={false}>
+              <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
+                {t('pipeline.derived-values')}
+              </Typography>
+              {Object.entries(derivedParams).map(([key, value]) => (
+                <Typography key={key} variant="body2" component="div">
+                  <strong>{key}</strong>: {String(value)}
+                </Typography>
+              ))}
+            </Alert>
+          )}
           <Paper
             variant="outlined"
             sx={{ p: 2, mb: 2, '& .MuiCardContent-root > div > * + *': { mt: 1.5 } }}

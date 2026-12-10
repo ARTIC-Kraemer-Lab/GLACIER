@@ -18,6 +18,7 @@ tutorial
 
 catalogues
 workflows
+pipelines
 monitor
 instances
 settings

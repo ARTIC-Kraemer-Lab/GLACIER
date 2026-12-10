@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useTheme } from '@mui/material/styles';
 import {
+  Alert,
   Button,
   Chip,
   Container,
@@ -855,6 +856,7 @@ function CatalogueCard({
 
 export default function LibraryPage({
   createWorkflowInstance,
+  openPipelineRun,
   permitAddCatalogues,
   permitCatalogueModifications,
   permitImportShards,
@@ -1248,6 +1250,57 @@ export default function LibraryPage({
         onConfirm={handleConfirmInstall}
         onCancel={handleCancelInstall}
       />
+      {(() => {
+        const pipelines = (catalogues || []).flatMap((catalogue) =>
+          (catalogue.pipelines || []).map((pipeline) => ({ catalogue, pipeline }))
+        );
+        if (pipelines.length === 0) return null;
+        return (
+          <Box sx={{ mb: 2 }}>
+            <Typography variant="h6" sx={{ mb: 1 }}>
+              {t('pipeline.library-heading')}
+            </Typography>
+            <Grid container spacing={2}>
+              {pipelines.map(({ catalogue, pipeline }) => (
+                <Grid size={{ xs: 12, sm: 6, md: 4 }} key={`${catalogue.name}-${pipeline.name}`}>
+                  <Paper variant="outlined" sx={{ p: 2, height: '100%' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                      <Typography variant="subtitle1" sx={{ flex: 1, fontWeight: 500 }}>
+                        {pipeline.name}
+                      </Typography>
+                      <Chip size="small" label={t('pipeline.badge')} />
+                    </Box>
+                    {pipeline.description && (
+                      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                        {pipeline.description}
+                      </Typography>
+                    )}
+                    <Typography variant="caption" color="text.secondary">
+                      {t('pipeline.stage-count', { count: pipeline.steps?.length ?? 0 })}
+                    </Typography>
+                    {pipeline.error && (
+                      <Alert severity="error" sx={{ mt: 1 }}>
+                        {pipeline.error}
+                      </Alert>
+                    )}
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 2 }}>
+                      <Button
+                        variant="contained"
+                        disabled={Boolean(pipeline.error)}
+                        onClick={() =>
+                          openPipelineRun(catalogue.source ?? catalogue.name, pipeline.name)
+                        }
+                      >
+                        {t('pipeline.review-and-launch')}
+                      </Button>
+                    </Box>
+                  </Paper>
+                </Grid>
+              ))}
+            </Grid>
+          </Box>
+        );
+      })()}
       <Stack spacing={2}>
         {(catalogues || []).map((catalogue) => (
           <CatalogueCard
