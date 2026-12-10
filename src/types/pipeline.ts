@@ -39,6 +39,17 @@ export interface CataloguePipeline extends PipelineDefinition {
   warnings?: string[];
   /** Resolved catalogue entries/configs and output maps (runtime only). */
   resolved?: ResolvedPipelineStep[];
+  /** Installation readiness for the current workflow library. */
+  install?: {
+    ready: boolean;
+    missing: Array<{
+      stepId: string;
+      workflow: string;
+      repo: string;
+      version: string;
+      reason: string;
+    }>;
+  };
 }
 
 export interface ResolvedPipelineStep {
