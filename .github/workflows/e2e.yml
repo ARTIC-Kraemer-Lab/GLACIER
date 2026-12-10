@@ -58,8 +58,10 @@ jobs:
         run: docker pull ubuntu:24.04
       - name: Build GLACIER
         run: npm run build
-      - name: Run Playwright tests
-        run: npx playwright test
+      - name: Run Playwright tests (UI)
+        run: npx playwright test --grep-invert pipeline
+      - name: Run Playwright tests (pipelines)
+        run: npx playwright test tests/e2e/pipeline.spec.ts
       # Always upload, so a cancelled/timed out run still leaves traces and reports
       # behind for debugging.
       - uses: actions/upload-artifact@v7
