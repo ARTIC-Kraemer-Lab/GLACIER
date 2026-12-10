@@ -3265,4 +3265,250 @@ describe('Collection', () => {
       expect(result).toBe(false);
     });
   });
+
+
+describe('Collection pipelines', () => {
+  const emitWorkflow = () => ({
+    id: 'owner/emit',
+    name: 'emit',
+    owner: 'owner',
+    repo: 'emit',
+    url: 'owner/emit',
+    versions: [
+      {
+        id: 'owner/emit@v1.0',
+        name: 'owner/emit@v1.0',
+        type: 'nextflow',
+        version: 'v1.0',
+        path: path.join(tmpDir, 'workflows', 'owner', 'emit@v1.0'),
+        parent_id: 'owner/emit'
+      }
+    ]
+  });
+  const consumeWorkflow = () => ({
+    id: 'owner/consume',
+    name: 'consume',
+    owner: 'owner',
+    repo: 'consume',
+    url: 'owner/consume',
+    versions: [
+      {
+        id: 'owner/consume@v1.0',
+        name: 'owner/consume@v1.0',
+        type: 'nextflow',
+        version: 'v1.0',
+        path: path.join(tmpDir, 'workflows', 'owner', 'consume@v1.0'),
+        parent_id: 'owner/consume'
+      }
+    ]
+  });
+
+  function pipelineCatalogue(checkpoint = 'auto') {
+    fs.writeFileSync(
+      path.join(tmpDir, 'emit.yaml'),
+      'outputs:\n  file: output.txt\n',
+      'utf8'
+    );
+    const catalogue = {
+      name: 'Pipeline Catalogue',
+      source: 'owner/catalogue-repo',
+      base_dir: tmpDir,
+      sections: [
+        {
+          name: 'Main',
+          workflows: [
+            { name: 'emit', repo: 'owner/emit', version: 'v1.0', config: 'emit.yaml' },
+            { name: 'consume', repo: 'owner/consume', version: 'v1.0' }
+          ]
+        }
+      ],
+      pipelines: [
+        {
+          name: 'chain',
+          checkpoint,
+          steps: [
+            {
+              id: 'emit',
+              workflow: 'emit',
+              checkpoint: checkpoint === 'ask' ? 'auto' : 'inherit'
+            },
+            {
+              id: 'consume',
+              workflow: 'consume',
+              inputs: { input_file: 'emit:file' }
+            }
+          ]
+        }
+      ]
+    };
+    collection['annotateCataloguePipelines'](catalogue);
+    return catalogue;
+  }
+
+  beforeEach(() => {
+    vi.mocked(paths.getOutputPath).mockReturnValue(path.join(tmpDir, 'output'));
+    vi.mocked(repo.getWorkflowSchema).mockImplementation(async (repoPath) => {
+      if (String(repoPath).includes('consume')) {
+        return {
+          type: 'object',
+          properties: {
+            input_file: { type: 'string' },
+            outdir: { type: 'string' }
+          },
+          required: ['input_file']
+        };
+      }
+      return {
+        type: 'object',
+        properties: {
+          message: { type: 'string', default: 'hello' },
+          outdir: { type: 'string' }
+        }
+      };
+    });
+    vi.mocked(repo.generateUniqueName).mockReturnValue('pipeline-run');
+  });
+
+  it('creates ready runs with grouped output folders and bound inputs', async () => {
+    collection.catalogues = [pipelineCatalogue()];
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+
+    const run = await collection.createPipelineRun('owner/catalogue-repo', 'chain');
+
+    expect(run.status).toBe('ready');
+    expect(run.steps).toHaveLength(2);
+    expect(run.steps[0].instanceId).toBe('pipeline-run-emit');
+    expect(run.steps[1].instanceId).toBe('pipeline-run-consume');
+    expect(fs.existsSync(path.join(run.groupDir, 'emit'))).toBe(true);
+    expect(fs.existsSync(path.join(run.groupDir, 'consume'))).toBe(true);
+
+    const consumeInstance = collection.workflow_instances.find(
+      (instance) => instance.id === 'pipeline-run-consume'
+    );
+    const params = JSON.parse(
+      fs.readFileSync(path.join(consumeInstance.path, 'glacier-params.json'), 'utf8')
+    );
+    expect(params.input_file).toBe(path.join(run.groupDir, 'emit', 'output.txt'));
+    expect(params.outdir).toBe(path.join(run.groupDir, 'consume'));
+
+    const provenance = JSON.parse(
+      fs.readFileSync(path.join(consumeInstance.path, 'glacier-instance.json'), 'utf8')
+    );
+    expect(provenance.memory_scope).toContain('pipeline:owner/catalogue-repo:chain:consume');
+    expect(provenance.pipeline.runId).toBe(run.id);
+  });
+
+  it('reports required stage parameters during validation', async () => {
+    const catalogue = pipelineCatalogue();
+    catalogue.pipelines.push({
+      name: 'needs-input',
+      steps: [{ id: 'consume', workflow: 'consume' }]
+    });
+    collection['annotateCataloguePipelines'](catalogue);
+    collection.catalogues = [catalogue];
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+    vi.mocked(repo.generateUniqueName).mockReturnValue('needs-input-run');
+
+    const run = await collection.createPipelineRun('owner/catalogue-repo', 'needs-input');
+    const validation = await collection.validatePipelineRun(run.id);
+    expect(validation.ok).toBe(false);
+    expect(validation.issues[0].stepId).toBe('consume');
+    expect(validation.issues[0].message).toContain('input_file');
+
+    await expect(collection.startPipelineRun(run.id)).rejects.toThrow('invalid');
+  });
+
+  it('launches stages serially and pauses at checkpoints', async () => {
+    collection.catalogues = [pipelineCatalogue('ask')];
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+    vi.mocked(runner.runWorkflow).mockResolvedValue({ pid: 42, cmd: 'nextflow' });
+    vi.mocked(parseNextflowLog).mockResolvedValue({
+      workflow: [{ status: 'completed' }]
+    });
+
+    const run = await collection.createPipelineRun('owner/catalogue-repo', 'chain');
+    await collection.startPipelineRun(run.id);
+
+    let current = collection.getPipelineRun(run.id);
+    expect(current.status).toBe('running');
+    expect(current.steps[0].status).toBe('running');
+    expect(runner.runWorkflow).toHaveBeenCalledTimes(1);
+
+    const firstInstance = collection.workflow_instances.find(
+      (instance) => instance.id === current.steps[0].instanceId
+    );
+    fs.writeFileSync(path.join(firstInstance.path, 'nextflow.log'), 'log');
+    fs.writeFileSync(path.join(run.groupDir, 'emit', 'output.txt'), 'out');
+    await collection.advancePipelineRuns();
+    current = collection.getPipelineRun(run.id);
+    expect(current.steps[0].status).toBe('completed');
+    expect(current.status).toBe('waiting');
+    expect(current.blockedStepIds).toEqual(['consume']);
+    expect(runner.runWorkflow).toHaveBeenCalledTimes(1);
+
+    await collection.continuePipelineRun(run.id);
+    current = collection.getPipelineRun(run.id);
+    expect(current.steps[1].status).toBe('running');
+    expect(runner.runWorkflow).toHaveBeenCalledTimes(2);
+
+    const secondInstance = collection.workflow_instances.find(
+      (instance) => instance.id === current.steps[1].instanceId
+    );
+    fs.writeFileSync(path.join(secondInstance.path, 'nextflow.log'), 'log');
+    await collection.advancePipelineRuns();
+    current = collection.getPipelineRun(run.id);
+    expect(current.status).toBe('completed');
+    expect(current.steps.map((step) => step.status)).toEqual(['completed', 'completed']);
+  });
+
+  it('fails the run when a stage fails and marks dependants skipped', async () => {
+    collection.catalogues = [pipelineCatalogue('auto')];
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+    vi.mocked(runner.runWorkflow).mockResolvedValue({ pid: 43, cmd: 'nextflow' });
+    vi.mocked(parseNextflowLog).mockResolvedValue({ workflow: [{ status: 'failed' }] });
+
+    const run = await collection.createPipelineRun('owner/catalogue-repo', 'chain');
+    await collection.startPipelineRun(run.id);
+    const launched = collection.getPipelineRun(run.id);
+    const instance = collection.workflow_instances.find(
+      (candidate) => candidate.id === launched.steps[0].instanceId
+    );
+    fs.writeFileSync(path.join(instance.path, 'nextflow.log'), 'log');
+    await collection.advancePipelineRuns();
+
+    const current = collection.getPipelineRun(run.id);
+    expect(current.status).toBe('failed');
+    expect(current.steps[0].status).toBe('failed');
+    expect(current.steps[1].status).toBe('skipped');
+  });
+
+  it('keeps pipeline stages out of the unified runs list by default', async () => {
+    collection.catalogues = [pipelineCatalogue()];
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+
+    const run = await collection.createPipelineRun('owner/catalogue-repo', 'chain');
+    const runs = await collection.listRuns();
+    expect(runs.map((entry) => entry.kind)).toEqual(['pipeline']);
+    expect(runs[0].stageCount).toBe(2);
+
+    const all = await collection.listRuns({ includePipelineStages: true });
+    expect(all.filter((entry) => entry.kind === 'workflow')).toHaveLength(2);
+    expect(all.some((entry) => entry.kind === 'pipeline' && entry.id === run.id)).toBe(true);
+  });
+
+  it('deletes pipeline-managed instances only through the run', async () => {
+    collection.catalogues = [pipelineCatalogue()];
+    collection.workflows = [emitWorkflow(), consumeWorkflow()];
+
+    const run = await collection.createPipelineRun('owner/catalogue-repo', 'chain');
+    const stepInstance = collection.workflow_instances.find(
+      (instance) => instance.id === run.steps[0].instanceId
+    );
+    await expect(collection.deleteWorkflowInstance(stepInstance)).rejects.toThrow('belongs to a pipeline');
+
+    await collection.deletePipelineRun(run.id, { deleteOutputs: true });
+    expect(collection.workflow_instances).toHaveLength(0);
+    expect(fs.existsSync(run.groupDir)).toBe(false);
+  });
+});
 });

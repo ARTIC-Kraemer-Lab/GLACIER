@@ -142,6 +142,24 @@ const electronAPI = isElectron
       listHiddenInstances: () => window.electronAPI.listHiddenInstances(),
       exportCatalogue: (name, path) => window.electronAPI.exportCatalogue(name, path),
       createCatalogueFromFile: (filePath) => window.electronAPI.createCatalogueFromFile(filePath),
+      getPipelineDefinitions: () => window.electronAPI.getPipelineDefinitions(),
+      listPipelineRuns: () => window.electronAPI.listPipelineRuns(),
+      listRuns: (opts) => window.electronAPI.listRuns(opts),
+      getPipelineRun: (runId) => window.electronAPI.getPipelineRun(runId),
+      createPipelineRun: (catalogue, name, opts) =>
+        window.electronAPI.createPipelineRun(catalogue, name, opts),
+      startPipelineRun: (runId) => window.electronAPI.startPipelineRun(runId),
+      continuePipelineRun: (runId, opts) =>
+        window.electronAPI.continuePipelineRun(runId, opts),
+      cancelPipelineRun: (runId) => window.electronAPI.cancelPipelineRun(runId),
+      retryPipelineRunFromStage: (runId, stepId) =>
+        window.electronAPI.retryPipelineRunFromStage(runId, stepId),
+      deletePipelineRun: (runId, opts) => window.electronAPI.deletePipelineRun(runId, opts),
+      validatePipelineRun: (runId) => window.electronAPI.validatePipelineRun(runId),
+      savePipelineStageProfile: (runId, stepId, profile) =>
+        window.electronAPI.savePipelineStageProfile(runId, stepId, profile),
+      openPipelineOutput: (runId) => window.electronAPI.openPipelineOutput(runId),
+      getPipelineRunDiskUsage: (runId) => window.electronAPI.getPipelineRunDiskUsage(runId),
       getTheme: () => window.electronAPI.getTheme(),
       checkForUpdate: () => window.electronAPI.checkForUpdate()
     }
@@ -366,6 +384,30 @@ const httpAPI = {
     httpDispatch('/api/export-catalogue', 'POST', { name, path }),
   createCatalogueFromFile: async (filePath) =>
     httpDispatch('/api/create-catalogue-from-file', 'POST', { filePath }),
+  getPipelineDefinitions: async () => httpDispatch('/api/get-pipeline-definitions', 'POST', {}),
+  listPipelineRuns: async () => httpDispatch('/api/list-pipeline-runs', 'POST', {}),
+  listRuns: async (opts) => httpDispatch('/api/list-runs', 'POST', { opts }),
+  getPipelineRun: async (runId) => httpDispatch('/api/get-pipeline-run', 'POST', { runId }),
+  createPipelineRun: async (catalogue, name, opts) =>
+    httpDispatch('/api/create-pipeline-run', 'POST', { catalogue, name, opts }),
+  startPipelineRun: async (runId) =>
+    httpDispatch('/api/start-pipeline-run', 'POST', { runId }),
+  continuePipelineRun: async (runId, opts) =>
+    httpDispatch('/api/continue-pipeline-run', 'POST', { runId, opts }),
+  cancelPipelineRun: async (runId) =>
+    httpDispatch('/api/cancel-pipeline-run', 'POST', { runId }),
+  retryPipelineRunFromStage: async (runId, stepId) =>
+    httpDispatch('/api/retry-pipeline-run-from-stage', 'POST', { runId, stepId }),
+  deletePipelineRun: async (runId, opts) =>
+    httpDispatch('/api/delete-pipeline-run', 'POST', { runId, opts }),
+  validatePipelineRun: async (runId) =>
+    httpDispatch('/api/validate-pipeline-run', 'POST', { runId }),
+  savePipelineStageProfile: async (runId, stepId, profile) =>
+    httpDispatch('/api/save-pipeline-stage-profile', 'POST', { runId, stepId, profile }),
+  openPipelineOutput: async (runId) =>
+    httpDispatch('/api/open-pipeline-output', 'POST', { runId }),
+  getPipelineRunDiskUsage: async (runId) =>
+    httpDispatch('/api/get-pipeline-run-disk-usage', 'POST', { runId }),
   getTheme: async () => httpDispatch('/api/get-theme', 'POST', {}),
   checkForUpdate: async () => httpDispatch('/api/check-for-update', 'POST', {})
 };
