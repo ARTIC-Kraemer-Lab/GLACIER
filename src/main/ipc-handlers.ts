@@ -58,7 +58,21 @@ export function registerIpcHandlers(resourceRoot?: string) {
     'import-shard': collection.importShard.bind(collection),
     'query-shard-status': collection.queryShardStatus.bind(collection),
     'export-catalogue': collection.exportCatalogue.bind(collection),
-    'create-catalogue-from-file': collection.createCatalogueFromFile.bind(collection)
+    'create-catalogue-from-file': collection.createCatalogueFromFile.bind(collection),
+    'get-pipeline-definitions': collection.getPipelineDefinitions.bind(collection),
+    'list-pipeline-runs': collection.listPipelineRuns.bind(collection),
+    'list-runs': collection.listRuns.bind(collection),
+    'get-pipeline-run': collection.getPipelineRun.bind(collection),
+    'create-pipeline-run': collection.createPipelineRun.bind(collection),
+    'start-pipeline-run': collection.startPipelineRun.bind(collection),
+    'continue-pipeline-run': collection.continuePipelineRun.bind(collection),
+    'cancel-pipeline-run': collection.cancelPipelineRun.bind(collection),
+    'retry-pipeline-run-from-stage': collection.retryPipelineRunFromStage.bind(collection),
+    'delete-pipeline-run': collection.deletePipelineRun.bind(collection),
+    'validate-pipeline-run': collection.validatePipelineRun.bind(collection),
+    'save-pipeline-stage-profile': collection.savePipelineStageProfile.bind(collection),
+    'open-pipeline-output': collection.openPipelineOutput.bind(collection),
+    'get-pipeline-run-disk-usage': collection.getPipelineRunDiskUsage.bind(collection)
   };
 
   for (const [channel, fcn] of Object.entries(redirect)) {

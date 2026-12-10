@@ -51,11 +51,11 @@ export function getDefaultDocumentsDir(): string {
 }
 
 export function getConfigPath(): string {
-  return store.get('configPath') || getDefaultConfigDir();
+  return process.env.GLACIER_CONFIG_PATH || store.get('configPath') || getDefaultConfigDir();
 }
 
 export function getDocumentsPath(): string {
-  return store.get('documentsPath') || getDefaultDocumentsDir();
+  return process.env.GLACIER_DOCUMENTS_PATH || store.get('documentsPath') || getDefaultDocumentsDir();
 }
 
 export function getDefaultOutputDir(): string {

@@ -18,7 +18,8 @@
     "test": "vitest run  --coverage",
     "dist": "npm run build && electron-builder",
     "server": "npm run build && cd api-server && npm install && npm run dev",
-    "serve": "cd api-server && npm install && node index.js"
+    "serve": "cd api-server && npm install && node index.js",
+    "review": "npm run build:backend && npm run build:frontend && node scripts/review.js"
   },
   "author": "ARTIC Kraemer Lab",
   "license": "ISC",

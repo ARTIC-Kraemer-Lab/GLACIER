@@ -21,6 +21,8 @@ export interface StoreSchema {
   autoOutdir: boolean;
   alwaysShowDescriptions: boolean;
   rememberLastParams: boolean;
+  pipelineCheckpointDefault: 'auto' | 'ask';
+  keepRunningInBackground: boolean;
   outputPath: string;
   storeDirPath: string;
   resourceLimitsCpu: number;
@@ -54,6 +56,8 @@ function getInstance() {
           autoOutdir: { type: 'boolean', default: true },
           alwaysShowDescriptions: { type: 'boolean', default: true },
           rememberLastParams: { type: 'boolean', default: true },
+          pipelineCheckpointDefault: { type: 'string', default: 'auto' },
+          keepRunningInBackground: { type: 'boolean', default: false },
           outputPath: { type: 'string', default: '' },
           storeDirPath: { type: 'string', default: '' },
           resourceLimitsCpu: { type: 'number', default: 0 },

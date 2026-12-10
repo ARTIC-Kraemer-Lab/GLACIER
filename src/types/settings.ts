@@ -16,6 +16,8 @@ export const SettingsKey = {
   AutoOutdir: 'autoOutdir',
   AlwaysShowDescriptions: 'alwaysShowDescriptions',
   RememberLastParams: 'rememberLastParams',
+  PipelineCheckpointDefault: 'pipelineCheckpointDefault',
+  KeepRunningInBackground: 'keepRunningInBackground',
   OutputPath: 'outputPath',
   StoreDirPath: 'storeDirPath',
   ResourceLimitsCpu: 'resourceLimitsCpu',

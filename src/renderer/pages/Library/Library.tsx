@@ -19,7 +19,8 @@ import {
   Box,
   Grid,
   Menu,
-  MenuItem
+  MenuItem,
+  Tooltip
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import EnvironmentStatus from './EnvironmentStatus';
@@ -566,8 +567,140 @@ function SectionCard({
   );
 }
 
+function PipelineCard({
+  catalogue,
+  pipeline,
+  openPipelineRun,
+  requestInstallWorkflows,
+  scheme = {}
+}) {
+  const { t } = useTranslation();
+  const missing = pipeline.install?.missing ?? [];
+  const disabled = Boolean(pipeline.error) || !pipeline.install?.ready;
+  const canInstall = missing.length > 0;
+
+  const installMissing = (event) => {
+    event.stopPropagation();
+    requestInstallWorkflows(
+      missing.map((entry) => ({
+        id: `${entry.repo}@${entry.version}`,
+        repo: entry.repo,
+        version: entry.version,
+        sourceVersion: entry.version === 'latest' ? 'latest' : undefined
+      }))
+    );
+  };
+
+  return (
+    <Grid size={{ xs: 12, sm: 6, md: 4 }}>
+      <Paper
+        id={`card-pipeline-${pipeline.name}`}
+        variant="outlined"
+        onClick={
+          disabled
+            ? undefined
+            : () => openPipelineRun(catalogue.source ?? catalogue.name, pipeline.name)
+        }
+        sx={{
+          p: 1,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          cursor: disabled ? 'default' : 'pointer',
+          color: scheme['workflow-fg'] ?? 'text.primary',
+          background: scheme['workflow-bg'] ?? 'background.paper',
+          fontFamily: scheme['font-family'] ?? 'inherit',
+          fontSize: scheme['font-size'] ?? 'inherit',
+          filter: disabled ? 'grayscale(60%)' : 'none',
+          transition: 'filter 0.2s, background-color 0.2s',
+          '&:hover': disabled ? {} : { backgroundColor: 'action.hover' }
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', my: 0 }}>
+          <Typography variant="h6">{pipeline.name}</Typography>
+          <Box sx={{ ml: 'auto' }}>
+            <Chip
+              size="small"
+              variant="outlined"
+              label={t('pipeline.badge')}
+              sx={{ color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}
+            />
+          </Box>
+        </Box>
+        {pipeline.description && (
+          <Typography
+            variant="body2"
+            title={pipeline.description}
+            sx={{
+              mt: 0.5,
+              opacity: 0.8,
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden'
+            }}
+          >
+            {pipeline.description}
+          </Typography>
+        )}
+        {pipeline.error && (
+          <Typography variant="caption" color="error" title={pipeline.error} sx={{ mt: 0.5 }}>
+            {pipeline.error}
+          </Typography>
+        )}
+        {!pipeline.error && missing.length > 0 && (
+          <Typography
+            variant="caption"
+            color="warning.main"
+            title={missing
+              .map((entry) => `${entry.stepId}: ${entry.workflow} (${entry.repo})`)
+              .join('\n')}
+            sx={{ mt: 0.5 }}
+          >
+            {t('pipeline.missing-workflows', { count: missing.length })}
+          </Typography>
+        )}
+        <Box sx={{ flex: 1 }} />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
+          <Chip
+            size="small"
+            variant="outlined"
+            label={t('pipeline.stage-count', { count: pipeline.steps?.length ?? 0 })}
+            sx={{ color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}
+          />
+          {canInstall && (
+            <Tooltip
+              title={t('pipeline.install-tooltip', { count: missing.length })}
+              arrow
+            >
+              <Button
+                size="small"
+                variant="contained"
+                sx={{
+                  ml: 'auto',
+                  flexShrink: 0,
+                  minWidth: 0,
+                  px: 1.25,
+                  color: scheme['control-fg'] ?? undefined,
+                  background: scheme['control-bg'] ?? undefined,
+                  fontFamily: scheme['font-family'] ?? 'inherit',
+                  fontSize: scheme['font-size'] ?? 'inherit'
+                }}
+                onClick={installMissing}
+              >
+                {t('pipeline.install')}
+              </Button>
+            </Tooltip>
+          )}
+        </Box>
+      </Paper>
+    </Grid>
+  );
+}
+
 function CatalogueCard({
   catalogue,
+  openPipelineRun,
   deleteCatalogue,
   deleteSection,
   hideWorkflow,
@@ -815,6 +948,25 @@ function CatalogueCard({
           </>
         )}
       </Box>
+      {(catalogue?.pipelines || []).length > 0 && (
+        <Paper variant="outlined" sx={{ p: 2 }}>
+          <Typography variant="h6" sx={{ mb: 1 }}>
+            {t('pipeline.library-heading')}
+          </Typography>
+          <Grid container spacing={2}>
+            {(catalogue.pipelines || []).map((pipeline) => (
+              <PipelineCard
+                key={pipeline.name}
+                catalogue={catalogue}
+                pipeline={pipeline}
+                scheme={catalogue?.scheme || {}}
+                openPipelineRun={openPipelineRun}
+                requestInstallWorkflows={requestInstallWorkflows}
+              />
+            ))}
+          </Grid>
+        </Paper>
+      )}
       <Stack spacing={1}>
         {(catalogue?.sections || [])
           .filter((section) => !(section?.hidden || false))
@@ -855,6 +1007,7 @@ function CatalogueCard({
 
 export default function LibraryPage({
   createWorkflowInstance,
+  openPipelineRun,
   permitAddCatalogues,
   permitCatalogueModifications,
   permitImportShards,
@@ -1253,6 +1406,7 @@ export default function LibraryPage({
           <CatalogueCard
             key={catalogue.name}
             catalogue={catalogue}
+            openPipelineRun={openPipelineRun}
             deleteCatalogue={() => deleteCatalogue(catalogue)}
             deleteSection={(section) => deleteSection(catalogue, section)}
             hideWorkflow={(section, workflow) => hideWorkflow(catalogue, section, workflow)}

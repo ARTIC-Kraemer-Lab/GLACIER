@@ -346,6 +346,20 @@ describe('nf-parse', () => {
     });
   });
 
+  describe('launcher errors', () => {
+    it('marks a run failed when the launcher reports an error before workflow completion', async () => {
+      const content = [
+        '2024-01-01 12:00:00.123 [main] ERROR nextflow.cli.Launcher - Script compilation failed',
+        '2024-01-01 12:00:00.124 [main] DEBUG n.trace.WorkflowStatsObserver - Workflow completed',
+        ''
+      ].join('\n');
+      const logPath = createLogFile(content);
+      const result = await parseNextflowLog(logPath);
+
+      expect(result.workflow.map((entry) => entry.status)).toEqual(['failed', 'completed']);
+    });
+  });
+
   describe('aborted event', () => {
     it('adds a workflow entry with Failed status', async () => {
       const content = '2024-01-01 12:00:00.123 Session aborted -- Cause: Some error\n';

@@ -56,6 +56,25 @@ import {
   InstanceConfig,
   InstanceProvenance
 } from '../types/catalogue.js';
+import {
+  CataloguePipeline,
+  PipelineCheckpointMode,
+  PipelineCreateOptions,
+  PipelineRun,
+  PipelineStepRun,
+  PipelineValidationIssue,
+  PipelineValidationResult,
+  RunSummary
+} from '../types/pipeline.js';
+import {
+  outputExists,
+  parseOutputRef,
+  pipelineDependencies,
+  resolvePipelineInputRef,
+  resolvePipelineInputs,
+  validatePipelineDefinition
+} from './pipeline-config.js';
+import Ajv from 'ajv';
 
 // Should remove imports from specific runners
 import { getAvailableProfiles } from '../runners/nextflow/nextflow.js';
@@ -63,6 +82,16 @@ import { parseNextflowLog } from '../runners/nextflow/nf-parse.js';
 //
 
 const instance_database_file = 'instances.json';
+const pipeline_database_file = 'pipelines.json';
+const PIPELINE_DATABASE_VERSION = 1;
+/** How often the in-process pipeline engine checks for progress. */
+const PIPELINE_TICK_MS = 3000;
+
+const pipelineValidator = new Ajv({
+  allErrors: true,
+  strict: false,
+  validateFormats: false
+});
 /**
  * Layout version of the instance database. Bumped when the on-disk shape
  * changes; every writer re-serialises the whole parsed object, so an older
@@ -82,6 +111,7 @@ export interface Catalogue {
   scheme?: Record<string, string>;
   scheme_url?: string;
   sections: CatalogueSection[];
+  pipelines?: CataloguePipeline[];
 }
 
 export interface CatalogueSection {
@@ -482,7 +512,10 @@ export class Collection {
   catalogueParseErrors: CatalogueParseError[] = [];
   workflows: Workflow[] = [];
   workflow_instances: WorkflowInstance[] = [];
+  pipeline_runs: PipelineRun[] = [];
   private stopManager = new StopManager();
+  private pipelineTimer: NodeJS.Timeout | null = null;
+  private pipelineAdvancing = false;
 
   installable_repos: IRepoVersions[] = [];
 
@@ -534,6 +567,7 @@ export class Collection {
       }
     }
     await this.parseCollection();
+    this.startPipelineEngine();
     this.starting_up = false;
     return missing;
   }
@@ -696,11 +730,17 @@ export class Collection {
   }
 
   async parseCollection() {
-    this.parseWorkflows();
-    this.parseInstallableRepos();
-    await this.parseCatalogues();
-    await this.revertOrphanedWorkflows();
-    await this.parseInstances();
+    this.starting_up = true;
+    try {
+      this.parseWorkflows();
+      this.parseInstallableRepos();
+      await this.parseCatalogues();
+      await this.revertOrphanedWorkflows();
+      await this.parseInstances();
+      await this.loadPipelineRuns();
+    } finally {
+      this.starting_up = false;
+    }
   }
 
   private parseWorkflows() {
@@ -1258,10 +1298,13 @@ export class Collection {
     workflow: Workflow,
     workflow_version: WorkflowVersion,
     instance_name: string,
-    createDirs: boolean
+    createDirs: boolean,
+    outputDirOverride?: string
   ): Promise<Record<string, any>> {
     const managed: Record<string, any> = {};
-    if (!this.settingsGet('autoStoreDir') && !this.settingsGet('autoOutdir')) return managed;
+    if (!this.settingsGet('autoStoreDir') && !this.settingsGet('autoOutdir') && !outputDirOverride) {
+      return managed;
+    }
 
     const { owner } = parseRepoUrl(workflow_id);
     const repo_and_version = `${workflow.repo}@${workflow_version.version}`;
@@ -1273,10 +1316,12 @@ export class Collection {
         if (createDirs) safeFs.mkdirSync(storeDirPath, { recursive: true });
       }
     }
-    if (this.settingsGet('autoOutdir')) {
+    if (this.settingsGet('autoOutdir') || outputDirOverride) {
       const outdirKey = findOutdirKey(schema);
       if (outdirKey) {
-        const outputDir = path.join(getOutputPath(), owner, repo_and_version, instance_name);
+        const outputDir =
+          outputDirOverride ??
+          path.join(getOutputPath(), owner, repo_and_version, instance_name);
         managed[outdirKey] = outputDir;
         if (createDirs) safeFs.mkdirSync(outputDir, { recursive: true });
       }
@@ -1336,7 +1381,8 @@ export class Collection {
   private findLastRunParams(
     workflow_version: WorkflowVersion,
     configHash: string | undefined,
-    managedKeys: Set<string>
+    managedKeys: Set<string>,
+    memoryScope?: string
   ): { params: Record<string, any>; from?: string } {
     if (this.settingsGet('rememberLastParams') === false) return { params: {} };
 
@@ -1357,6 +1403,8 @@ export class Collection {
       );
       // Test launches use profile-supplied data, not remembered values.
       if (this.readRunMode(inst) === 'test') continue;
+      // Pipeline stages and manual runs keep separate parameter memories.
+      if ((provenance?.memory_scope ?? undefined) !== memoryScope) continue;
       // Keep entries with different configs isolated: an outbreak entry must
       // not inherit the surveillance entry's remembered values.
       if (configHash) {
@@ -1425,7 +1473,12 @@ export class Collection {
     workflow_version: WorkflowVersion,
     instance_name: string,
     createDirs: boolean,
-    entry?: CatalogueEntryRef
+    entry?: CatalogueEntryRef,
+    pipeline?: {
+      outputDir?: string;
+      memoryScope?: string;
+      params?: Record<string, unknown>;
+    }
   ): Promise<{
     defaults: Record<string, any>;
     lastParams: Record<string, any>;
@@ -1444,19 +1497,25 @@ export class Collection {
       ...(resolved.workflow?.parameters ?? {}),
       ...(loaded.config?.defaults ?? {})
     };
-    const defaults = { ...extractSchemaDefaults(schema), ...catalogueDefaults };
+    const defaults = {
+      ...extractSchemaDefaults(schema),
+      ...catalogueDefaults,
+      ...(pipeline?.params ?? {})
+    };
     const managed = await this.computeManagedParams(
       schema,
       workflow_id,
       workflow,
       workflow_version,
       instance_name,
-      createDirs
+      createDirs,
+      pipeline?.outputDir
     );
     const last = this.findLastRunParams(
       workflow_version,
       loaded.hash,
-      new Set(Object.keys(managed))
+      new Set(Object.keys(managed)),
+      pipeline?.memoryScope
     );
 
     const provenance: InstanceProvenance = {
@@ -1471,7 +1530,16 @@ export class Collection {
       defaults,
       managed,
       last_run_from: last.from ?? null,
-      warnings
+      warnings,
+      memory_scope: pipeline?.memoryScope,
+      pipeline: pipeline?.outputDir
+        ? {
+            runId: '',
+            stepId: '',
+            groupDir: path.dirname(pipeline.outputDir),
+            outputsDir: pipeline.outputDir
+          }
+        : undefined
     };
 
     return {
@@ -1565,7 +1633,18 @@ export class Collection {
   async createWorkflowInstance(
     workflow_id: string,
     version: string,
-    opts: { name?: string; params?: IWorkflowParams; entry?: CatalogueEntryRef } = {}
+    opts: {
+      name?: string;
+      params?: IWorkflowParams;
+      entry?: CatalogueEntryRef;
+      pipeline?: {
+        runId: string;
+        stepId: string;
+        outputDir?: string;
+        memoryScope?: string;
+        params?: Record<string, unknown>;
+      };
+    } = {}
   ): Promise<IWorkflowInstance> {
     const { owner } = parseRepoUrl(workflow_id);
     const { workflow, workflow_version } = this.resolveWorkflowVersion(workflow_id, version);
@@ -1592,7 +1671,14 @@ export class Collection {
       workflow_version,
       instance_name,
       true,
-      opts.entry
+      opts.entry,
+      opts.pipeline
+        ? {
+            outputDir: opts.pipeline.outputDir,
+            memoryScope: opts.pipeline.memoryScope,
+            params: opts.pipeline.params
+          }
+        : undefined
     );
     const params: Record<string, any> = {
       ...resolved.defaults,
@@ -1602,6 +1688,11 @@ export class Collection {
     };
     if (opts.params && !reservedNameUsed) {
       Object.assign(params, resolved.managed);
+    }
+
+    if (opts.pipeline && resolved.provenance.pipeline) {
+      resolved.provenance.pipeline.runId = opts.pipeline.runId;
+      resolved.provenance.pipeline.stepId = opts.pipeline.stepId;
     }
 
     // Snapshot provenance and the effective schema so later catalogue edits
@@ -2164,7 +2255,13 @@ export class Collection {
     };
   }
 
-  async deleteWorkflowInstance(instance: IWorkflowInstance): Promise<void> {
+  async deleteWorkflowInstance(
+    instance: IWorkflowInstance,
+    opts: { allowPipelineManaged?: boolean } = {}
+  ): Promise<void> {
+    if (!opts.allowPipelineManaged && this.findPipelineStepByInstanceId(instance.id)) {
+      throw new Error('This instance belongs to a pipeline; delete the pipeline run instead.');
+    }
     // Find instance
     const local_instance_index = this.workflow_instances.findIndex(
       (inst) => inst.id === instance.id
@@ -2780,6 +2877,11 @@ export class Collection {
   }
 
   getOutputPathForInstance(instance: IWorkflowInstance): string | null {
+    const pipelineStep = this.findPipelineStepByInstanceId(instance.id);
+    if (pipelineStep) {
+      const stepDir = pipelineStep.step.outputsDir;
+      return safeFs.existsSync(stepDir) ? stepDir : null;
+    }
     // Look up the workflow to get owner/repo
     const workflow = this.workflows.find((w) => w.id === instance.workflow_version.parent_id);
     if (!workflow) return null;
@@ -2788,6 +2890,811 @@ export class Collection {
     const outputDir = path.join(getOutputPath(), workflow.owner, repoAndVersion, instance.name);
     if (!safeFs.existsSync(outputDir)) return null;
     return outputDir;
+  }
+
+  // --- Pipelines ---------------------------------------------------------------------
+
+  private get pipelineDbPath(): string {
+    return path.join(this.root_path, pipeline_database_file);
+  }
+
+  private async loadPipelineRuns(): Promise<void> {
+    this.pipeline_runs = [];
+    const dbPath = this.pipelineDbPath;
+    if (!safeFs.existsSync(dbPath)) return;
+    const raw = safeFs.readFileSync(dbPath);
+    if (!raw.ok) {
+      console.warn(`Cannot read pipeline database: ${raw.error.message}`);
+      return;
+    }
+    let db: any;
+    try {
+      db = JSON.parse(raw.data);
+    } catch (err) {
+      const backup = `${dbPath}.corrupt.${Date.now()}`;
+      safeFs.renameSync(dbPath, backup);
+      console.warn(`Pipeline database is corrupt, moved to ${backup}: ${err}`);
+      return;
+    }
+    if (!Array.isArray(db?.runs)) {
+      const backup = `${dbPath}.corrupt.${Date.now()}`;
+      safeFs.renameSync(dbPath, backup);
+      console.warn(`Pipeline database has no valid runs array, moved to ${backup}.`);
+      return;
+    }
+    this.pipeline_runs = db.runs;
+  }
+
+  private async savePipelineRuns(): Promise<void> {
+    this.ensurePathExists(this.root_path);
+    const data = JSON.stringify(
+      { version: PIPELINE_DATABASE_VERSION, runs: this.pipeline_runs },
+      null,
+      2
+    );
+    try {
+      await safeFs.writeFileAtomic(this.pipelineDbPath, data);
+    } catch (err: any) {
+      console.error(`Failed to write pipeline database: ${err?.message ?? err}`);
+    }
+  }
+
+  private startPipelineEngine(): void {
+    if (this.pipelineTimer) return;
+    this.pipelineTimer = setInterval(() => {
+      void this.advancePipelineRuns().catch((err) => {
+        console.error(`Pipeline engine failed: ${err?.message ?? err}`);
+      });
+    }, PIPELINE_TICK_MS);
+    this.pipelineTimer.unref?.();
+    void this.advancePipelineRuns().catch((err) => {
+      console.error(`Pipeline engine failed: ${err?.message ?? err}`);
+    });
+  }
+
+  /** Exposed for tests and for kicking the engine after a user action. */
+  async advancePipelineRuns(): Promise<void> {
+    if (this.pipelineAdvancing || this.starting_up) return;
+    this.pipelineAdvancing = true;
+    try {
+      for (const run of [...this.pipeline_runs]) {
+        if (run.status === 'running') {
+          await this.advancePipelineRun(run);
+        }
+      }
+    } finally {
+      this.pipelineAdvancing = false;
+    }
+  }
+
+  private findPipelineRun(runId: string): PipelineRun | undefined {
+    return this.pipeline_runs.find((run) => run.id === runId);
+  }
+
+  private findPipelineStepByInstanceId(
+    instanceId: string
+  ): { run: PipelineRun; step: PipelineStepRun } | undefined {
+    for (const run of this.pipeline_runs) {
+      const step = run.steps.find((candidate) => candidate.instanceId === instanceId);
+      if (step) return { run, step };
+    }
+    return undefined;
+  }
+
+  private pipelineStageIdSet(): Set<string> {
+    const ids = new Set<string>();
+    for (const run of this.pipeline_runs) {
+      for (const step of run.steps) ids.add(step.instanceId);
+    }
+    return ids;
+  }
+
+  private pipelineMemoryScope(catalogue: string, pipeline: string, stepId: string): string {
+    return `pipeline:${catalogue}:${pipeline}:${stepId}`;
+  }
+
+  private async writePipelineSnapshot(run: PipelineRun): Promise<void> {
+    try {
+      this.ensurePathExists(run.groupDir);
+      await safeFs.writeFileAtomic(
+        path.join(run.groupDir, 'pipeline-run.json'),
+        JSON.stringify(run, null, 2)
+      );
+    } catch (err: any) {
+      console.warn(`Failed to write pipeline snapshot: ${err?.message ?? err}`);
+    }
+  }
+
+  private stepGated(run: PipelineRun, stepId: string): boolean {
+    if (run.unattended) return false;
+    if (run.approvedStepIds?.includes(stepId)) return false;
+    const definition = run.definition.steps.find((step) => step.id === stepId);
+    const value = definition?.checkpoint ?? 'inherit';
+    if (value === 'auto') return false;
+    if (value === 'ask') return true;
+    return run.checkpointMode === 'ask';
+  }
+
+  private pipelineStepDependencies(run: PipelineRun, stepId: string): string[] {
+    const definition = run.definition.steps.find((step) => step.id === stepId);
+    return definition ? pipelineDependencies(definition) : [];
+  }
+
+  private pipelineDescendants(run: PipelineRun, stepId: string): Set<string> {
+    const affected = new Set<string>([stepId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const definition of run.definition.steps) {
+        if (affected.has(definition.id)) continue;
+        const deps = pipelineDependencies(definition);
+        if (deps.some((dep) => affected.has(dep))) {
+          affected.add(definition.id);
+          changed = true;
+        }
+      }
+    }
+    return affected;
+  }
+
+  private markPipelineFailed(run: PipelineRun, step: PipelineStepRun, message: string): void {
+    step.status = 'failed';
+    step.error = message;
+    step.completedAt = new Date().toISOString();
+    run.status = 'failed';
+    run.completedAt = new Date().toISOString();
+    for (const other of run.steps) {
+      if (other.status === 'pending' || other.status === 'ready') other.status = 'skipped';
+    }
+  }
+
+  private verifyPipelineStepOutputs(run: PipelineRun, sourceStepId: string): string | null {
+    for (const definition of run.definition.steps) {
+      for (const ref of Object.values(definition.inputs ?? {})) {
+        const parsed = parseOutputRef(ref);
+        if (!parsed || parsed.stepId !== sourceStepId) continue;
+        try {
+          const resolved = resolvePipelineInputRef(run, ref);
+          if (!outputExists(resolved)) {
+            return `Required output for step "${definition.id}" is missing: ${resolved}`;
+          }
+        } catch (err: any) {
+          return err?.message ?? String(err);
+        }
+      }
+    }
+    return null;
+  }
+
+  private validateStepParams(
+    schema: Record<string, any>,
+    params: Record<string, unknown>,
+    ignoreMissingKeys: string[] = []
+  ): string[] {
+    if (!schema || Object.keys(schema).length === 0) return [];
+    const toValidate: Record<string, unknown> = { ...params };
+    for (const key of ignoreMissingKeys) delete toValidate[key];
+    try {
+      const validator = pipelineValidator.compile(schema);
+      if (validator(toValidate)) return [];
+      return (validator.errors ?? []).map(
+        (err) => `${err.instancePath || '/'} ${err.message ?? 'is invalid'}`
+      );
+    } catch (err: any) {
+      return [`Schema validation failed: ${err?.message ?? err}`];
+    }
+  }
+
+  private readInstanceParams(instance: IWorkflowInstance): Record<string, unknown> {
+    const params = this.readJsonFile<Record<string, unknown>>(
+      path.join(instance.path, 'glacier-params.json')
+    );
+    return params ?? (instance.params as Record<string, unknown>) ?? {};
+  }
+
+  private writeInstanceParams(instance: IWorkflowInstance, params: Record<string, unknown>): void {
+    const result = safeFs.writeFileSync(
+      path.join(instance.path, 'glacier-params.json'),
+      JSON.stringify(params, null, 2)
+    );
+    if (!result.ok) {
+      throw new Error(`Failed to write stage parameters: ${result.error.message}`);
+    }
+    const local = this.workflow_instances.find((candidate) => candidate.id === instance.id);
+    if (local) local.params = params as IWorkflowParams;
+  }
+
+  private async advancePipelineRun(run: PipelineRun): Promise<void> {
+    let changed = false;
+
+    for (const step of run.steps) {
+      if (step.status !== 'running') continue;
+      const instance = this.workflow_instances.find(
+        (candidate) => candidate.id === step.instanceId
+      );
+      if (!instance) {
+        this.markPipelineFailed(run, step, `Stage instance ${step.instanceId} no longer exists.`);
+        changed = true;
+        continue;
+      }
+      const status = await this.updateWorkflowInstanceStatus(instance);
+      if (status !== instance.status) this.recordRunWorkflow(instance, status);
+      if (status === WorkflowStatus.Completed) {
+        const missing = this.verifyPipelineStepOutputs(run, step.id);
+        if (missing) {
+          this.markPipelineFailed(run, step, missing);
+        } else {
+          step.status = 'completed';
+          step.completedAt = new Date().toISOString();
+          step.error = undefined;
+        }
+        changed = true;
+      } else if (status === WorkflowStatus.Failed) {
+        this.markPipelineFailed(run, step, 'Stage workflow failed.');
+        changed = true;
+      } else if (status === WorkflowStatus.Cancelled) {
+        step.status = 'cancelled';
+        step.completedAt = new Date().toISOString();
+        run.status = 'cancelled';
+        run.completedAt = new Date().toISOString();
+        for (const other of run.steps) {
+          if (other.status === 'pending' || other.status === 'ready') other.status = 'skipped';
+        }
+        changed = true;
+      }
+    }
+
+    if (run.status === 'failed' || run.status === 'cancelled' || run.status === 'completed') {
+      if (changed) {
+        await this.savePipelineRuns();
+        await this.writePipelineSnapshot(run);
+      }
+      return;
+    }
+
+    const running = run.steps.some((step) => step.status === 'running');
+    const ready: PipelineStepRun[] = run.steps.filter((step) => step.status === 'ready');
+    for (const step of run.steps) {
+      if (step.status !== 'pending') continue;
+      const deps = this.pipelineStepDependencies(run, step.id);
+      const allDone = deps.every(
+        (dep) => run.steps.find((candidate) => candidate.id === dep)?.status === 'completed'
+      );
+      if (allDone) {
+        step.status = 'ready';
+        ready.push(step);
+        changed = true;
+      }
+    }
+
+    if (running) {
+      if (changed) {
+        await this.savePipelineRuns();
+        await this.writePipelineSnapshot(run);
+      }
+      return;
+    }
+
+    if (ready.length > 0) {
+      const gated = ready.filter((step) => this.stepGated(run, step.id));
+      if (gated.length > 0) {
+        run.status = 'waiting';
+        run.blockedStepIds = ready.map((step) => step.id);
+        await this.savePipelineRuns();
+        await this.writePipelineSnapshot(run);
+        return;
+      }
+      // Serial execution keeps mutations and status recording predictable.
+      const next = ready[0];
+      run.status = 'running';
+      await this.launchPipelineStep(run, next);
+      await this.savePipelineRuns();
+      await this.writePipelineSnapshot(run);
+      return;
+    }
+
+    const pending = run.steps.filter((step) => step.status === 'pending');
+    if (pending.length === 0) {
+      run.status = 'completed';
+      run.completedAt = new Date().toISOString();
+    } else {
+      run.status = 'failed';
+      run.completedAt = new Date().toISOString();
+      run.steps
+        .filter((step) => step.status === 'pending' || step.status === 'ready')
+        .forEach((step) => {
+          step.status = 'skipped';
+        });
+    }
+    await this.savePipelineRuns();
+    await this.writePipelineSnapshot(run);
+  }
+
+  private async launchPipelineStep(run: PipelineRun, step: PipelineStepRun): Promise<void> {
+    const instance = this.workflow_instances.find(
+      (candidate) => candidate.id === step.instanceId
+    );
+    if (!instance) {
+      this.markPipelineFailed(run, step, `Stage instance ${step.instanceId} no longer exists.`);
+      return;
+    }
+    let bindings: Record<string, string>;
+    try {
+      bindings = resolvePipelineInputs(run, step.id);
+    } catch (err: any) {
+      this.markPipelineFailed(run, step, err?.message ?? String(err));
+      return;
+    }
+    for (const [target, value] of Object.entries(bindings)) {
+      if (!outputExists(value)) {
+        this.markPipelineFailed(
+          run,
+          step,
+          `Input "${target}" is missing upstream output: ${value}`
+        );
+        return;
+      }
+    }
+
+    const params = { ...this.readInstanceParams(instance), ...bindings };
+    const schema = this.readJsonFile<Record<string, any>>(
+      path.join(instance.path, 'glacier-schema.json')
+    );
+    const schemaKeys = new Set<string>();
+    const collectKeys = (properties: Record<string, any> = {}) => {
+      for (const key of Object.keys(properties)) schemaKeys.add(key);
+    };
+    collectKeys(schema?.properties ?? {});
+    for (const def of Object.values(schema?.$defs ?? schema?.definitions ?? {})) {
+      collectKeys((def as any)?.properties ?? {});
+    }
+    const ignored = Object.keys(bindings).filter((key) => !schemaKeys.has(key));
+    const errors = this.validateStepParams(schema ?? {}, params, ignored);
+    if (errors.length > 0) {
+      this.markPipelineFailed(run, step, `Stage parameters are invalid: ${errors.join('; ')}`);
+      return;
+    }
+
+    const profileValue = params.profile;
+    delete params.profile;
+    const profile =
+      step.profile ??
+      (typeof profileValue === 'string'
+        ? profileValue
+        : Array.isArray(profileValue) && profileValue.length > 0
+          ? profileValue.join(',')
+          : undefined);
+
+    this.writeInstanceParams(instance, params);
+    step.inputBindings = bindings;
+    step.status = 'running';
+    step.startedAt = new Date().toISOString();
+    run.status = 'running';
+    try {
+      await this.runWorkflow(instance, params as IWorkflowParams, profile ? { profile } : {});
+    } catch (err: any) {
+      this.markPipelineFailed(run, step, err?.message ?? String(err));
+    }
+  }
+
+  private findCataloguePipeline(
+    catalogueName: string,
+    pipelineName: string
+  ): { catalogue: Catalogue; pipeline: CataloguePipeline } | null {
+    const catalogue = this.catalogues.find(
+      (candidate) => candidate.source === catalogueName || candidate.name === catalogueName
+    );
+    if (!catalogue) return null;
+    const pipeline = (catalogue.pipelines ?? []).find(
+      (candidate) => candidate.name === pipelineName
+    );
+    if (!pipeline) return null;
+    return { catalogue, pipeline };
+  }
+
+  /** Validate every stage using its snapshot schema and current parameters. */
+  async validatePipelineRun(runId: string): Promise<PipelineValidationResult> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    const issues: PipelineValidationIssue[] = [];
+    for (const step of run.steps) {
+      const instance = this.workflow_instances.find(
+        (candidate) => candidate.id === step.instanceId
+      );
+      if (!instance) {
+        issues.push({ stepId: step.id, path: '', message: 'Stage instance is missing.' });
+        continue;
+      }
+      let bindings: Record<string, string> = {};
+      try {
+        bindings = resolvePipelineInputs(run, step.id);
+      } catch (err: any) {
+        issues.push({ stepId: step.id, path: '', message: err?.message ?? String(err) });
+        continue;
+      }
+      const params = { ...this.readInstanceParams(instance), ...bindings };
+      const schema = this.readJsonFile<Record<string, any>>(
+        path.join(instance.path, 'glacier-schema.json')
+      );
+      const errors = this.validateStepParams(schema ?? {}, params);
+      for (const message of errors) issues.push({ stepId: step.id, path: '', message });
+    }
+    return { ok: issues.length === 0, issues };
+  }
+
+  async createPipelineRun(
+    catalogueName: string,
+    pipelineName: string,
+    opts: PipelineCreateOptions = {}
+  ): Promise<PipelineRun> {
+    const found = this.findCataloguePipeline(catalogueName, pipelineName);
+    if (!found) throw new Error(`Pipeline "${pipelineName}" not found.`);
+    const { catalogue, pipeline } = found;
+    if (pipeline.error) throw new Error(pipeline.error);
+    if (!pipeline.resolved || pipeline.resolved.length === 0) {
+      throw new Error(`Pipeline "${pipelineName}" has not been resolved.`);
+    }
+
+    const existingNames = [
+      ...this.workflow_instances.map((instance) => instance.id),
+      ...this.pipeline_runs.map((run) => run.runName)
+    ];
+    const runName = generateUniqueName(existingNames);
+    const checkpointMode: PipelineCheckpointMode =
+      opts.checkpoint ??
+      pipeline.checkpoint ??
+      (this.settingsGet('pipelineCheckpointDefault') === 'ask' ? 'ask' : 'auto');
+
+    // Check all stage workflows before creating anything.
+    const missing: string[] = [];
+    for (const step of pipeline.resolved) {
+      try {
+        this.resolveWorkflowVersion(step.workflowId, step.entry.version ?? 'latest');
+      } catch (err: any) {
+        missing.push(`${step.workflowName}: ${err?.message ?? err}`);
+      }
+    }
+    if (missing.length > 0) {
+      throw new Error(`Install the pipeline workflows first: ${missing.join('; ')}`);
+    }
+
+    const groupDir = path.join(getOutputPath(), 'pipelines', runName);
+    this.ensurePathExists(groupDir);
+    const createdAt = new Date().toISOString();
+    const run: PipelineRun = {
+      id: runName,
+      name: pipeline.name,
+      runName,
+      catalogue: catalogue.source ?? catalogue.name,
+      definition: {
+        name: pipeline.name,
+        description: pipeline.description,
+        checkpoint: pipeline.checkpoint,
+        steps: pipeline.steps
+      },
+      checkpointMode,
+      status: 'ready',
+      steps: [],
+      groupDir,
+      unattended: false,
+      blockedStepIds: [],
+      approvedStepIds: [],
+      memoryScope: '',
+      createdAt
+    };
+
+    const createdInstances: IWorkflowInstance[] = [];
+    try {
+      for (const resolvedStep of pipeline.resolved) {
+        const outputDir = path.join(groupDir, resolvedStep.definition.id);
+        this.ensurePathExists(outputDir);
+        const memoryScope = this.pipelineMemoryScope(
+          catalogue.source ?? catalogue.name,
+          pipeline.name,
+          resolvedStep.definition.id
+        );
+        const instance = await this.createWorkflowInstance(
+          resolvedStep.workflowId,
+          resolvedStep.entry.version ?? 'latest',
+          {
+            name: `${runName}-${resolvedStep.definition.id}`,
+            entry: resolvedStep.entry,
+            pipeline: {
+              runId: run.id,
+              stepId: resolvedStep.definition.id,
+              outputDir,
+              memoryScope,
+              params: resolvedStep.definition.params
+            }
+          }
+        );
+        createdInstances.push(instance);
+        run.steps.push({
+          id: resolvedStep.definition.id,
+          instanceId: instance.id,
+          instancePath: instance.path,
+          workflowId: resolvedStep.workflowId,
+          workflowName: resolvedStep.workflowName,
+          entry: resolvedStep.entry,
+          status: 'pending',
+          outputsDir: outputDir,
+          outputs: resolvedStep.outputs,
+          profile: resolvedStep.definition.profile
+        });
+      }
+
+      for (const step of run.steps) {
+        const bindings = resolvePipelineInputs(run, step.id);
+        step.inputBindings = bindings;
+        const instance = this.workflow_instances.find(
+          (candidate) => candidate.id === step.instanceId
+        );
+        if (instance) {
+          const params = { ...this.readInstanceParams(instance), ...bindings };
+          this.writeInstanceParams(instance, params);
+          const provenance = this.readJsonFile<InstanceProvenance>(
+            path.join(instance.path, 'glacier-instance.json')
+          );
+          if (provenance?.pipeline) {
+            provenance.pipeline.inputBindings = bindings;
+            await this.writeJsonFile(
+              path.join(instance.path, 'glacier-instance.json'),
+              provenance,
+              'instance metadata'
+            );
+          }
+        }
+      }
+    } catch (err) {
+      for (const instance of createdInstances) {
+        try {
+          await this.deleteWorkflowInstance(instance, { allowPipelineManaged: true });
+        } catch {
+          /* best effort cleanup */
+        }
+      }
+      throw err;
+    }
+
+    run.memoryScope = this.pipelineMemoryScope(
+      catalogue.source ?? catalogue.name,
+      pipeline.name,
+      '*'
+    );
+    this.pipeline_runs.push(run);
+    await this.savePipelineRuns();
+    await this.writePipelineSnapshot(run);
+    if (opts.start) await this.startPipelineRun(run.id);
+    return run;
+  }
+
+  async listPipelineRuns(): Promise<PipelineRun[]> {
+    return this.pipeline_runs.map((run) => structuredClone(run));
+  }
+
+  getPipelineRun(runId: string): PipelineRun {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    return structuredClone(run);
+  }
+
+  async listRuns(opts: { includePipelineStages?: boolean } = {}): Promise<RunSummary[]> {
+    const instances = await this.listWorkflowInstances();
+    const stageIds = this.pipelineStageIdSet();
+    const runs: RunSummary[] = [];
+    for (const instance of instances) {
+      if (!opts.includePipelineStages && stageIds.has(instance.id)) continue;
+      runs.push({
+        kind: 'workflow',
+        id: instance.id,
+        name: instance.name,
+        status: instance.status ?? WorkflowStatus.Unknown,
+        progress: instance.progress,
+        launchTime: instance.launch_time,
+        workflowName: instance.workflow_version?.name,
+        instance
+      });
+    }
+    for (const run of this.pipeline_runs) {
+      const completed = run.steps.filter((step) => step.status === 'completed').length;
+      const current =
+        run.steps.find((step) => step.status === 'running') ??
+        run.steps.find((step) => step.status === 'ready') ??
+        run.steps.find((step) => step.status === 'pending');
+      runs.push({
+        kind: 'pipeline',
+        id: run.id,
+        name: run.name,
+        status: run.status,
+        progress:
+          run.steps.length > 0 ? Math.round((completed / run.steps.length) * 100) : 0,
+        launchTime: run.startedAt ?? run.createdAt,
+        pipelineName: run.name,
+        stageCount: run.steps.length,
+        completedStages: completed,
+        currentStage: current?.id,
+        waiting: run.status === 'waiting',
+        pipeline: run
+      });
+    }
+    return runs;
+  }
+
+  async startPipelineRun(runId: string): Promise<PipelineRun> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    if (run.status !== 'ready') throw new Error('Pipeline has already been started.');
+    const validation = await this.validatePipelineRun(runId);
+    if (!validation.ok) {
+      throw new Error(
+        `Pipeline parameters are invalid: ${validation.issues
+          .map((issue) => `${issue.stepId}: ${issue.message}`)
+          .join('; ')}`
+      );
+    }
+    run.status = 'running';
+    run.startedAt = new Date().toISOString();
+    run.blockedStepIds = [];
+    await this.savePipelineRuns();
+    await this.writePipelineSnapshot(run);
+    await this.advancePipelineRuns();
+    return structuredClone(run);
+  }
+
+  async continuePipelineRun(
+    runId: string,
+    opts: { unattended?: boolean } = {}
+  ): Promise<PipelineRun> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    if (run.status !== 'waiting') throw new Error('Pipeline is not waiting.');
+    if (opts.unattended) run.unattended = true;
+    run.approvedStepIds = [...(run.approvedStepIds ?? []), ...run.blockedStepIds];
+    run.blockedStepIds = [];
+    run.status = 'running';
+    await this.savePipelineRuns();
+    await this.writePipelineSnapshot(run);
+    await this.advancePipelineRuns();
+    return structuredClone(run);
+  }
+
+  async cancelPipelineRun(runId: string): Promise<PipelineRun> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    for (const step of run.steps) {
+      if (step.status === 'running') {
+        const instance = this.workflow_instances.find(
+          (candidate) => candidate.id === step.instanceId
+        );
+        if (instance?.processes.length) {
+          try {
+            await this.cancelWorkflowInstance(instance);
+          } catch {
+            /* best effort */
+          }
+        }
+        step.status = 'cancelled';
+        step.completedAt = new Date().toISOString();
+      } else if (step.status === 'pending' || step.status === 'ready') {
+        step.status = 'skipped';
+      }
+    }
+    run.status = 'cancelled';
+    run.completedAt = new Date().toISOString();
+    run.blockedStepIds = [];
+    await this.savePipelineRuns();
+    await this.writePipelineSnapshot(run);
+    return structuredClone(run);
+  }
+
+  async retryPipelineRunFromStage(runId: string, stepId: string): Promise<PipelineRun> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    const target = run.steps.find((step) => step.id === stepId);
+    if (!target) throw new Error(`Pipeline stage ${stepId} not found.`);
+    const affected = this.pipelineDescendants(run, stepId);
+    for (const step of run.steps) {
+      if (!affected.has(step.id)) continue;
+      const instance = this.workflow_instances.find(
+        (candidate) => candidate.id === step.instanceId
+      );
+      if (instance) {
+        if (step.status === 'running' && instance.processes.length > 0) {
+          try {
+            await this.cancelWorkflowInstance(instance);
+          } catch {
+            /* best effort */
+          }
+        }
+        await this.resetWorkflowInstanceStatus(instance);
+      }
+      step.status = 'pending';
+      step.startedAt = undefined;
+      step.completedAt = undefined;
+      step.error = undefined;
+    }
+    run.approvedStepIds = (run.approvedStepIds ?? []).filter((id) => !affected.has(id));
+    run.blockedStepIds = [];
+    run.status = 'running';
+    run.completedAt = undefined;
+    await this.savePipelineRuns();
+    await this.writePipelineSnapshot(run);
+    await this.advancePipelineRuns();
+    return structuredClone(run);
+  }
+
+  async deletePipelineRun(
+    runId: string,
+    opts: { deleteOutputs?: boolean } = {}
+  ): Promise<void> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    if (run.status === 'running') throw new Error('Cancel the pipeline before deleting it.');
+    for (const step of run.steps) {
+      const instance = this.workflow_instances.find(
+        (candidate) => candidate.id === step.instanceId
+      );
+      if (instance) {
+        await this.deleteWorkflowInstance(instance, { allowPipelineManaged: true });
+      }
+    }
+    if (opts.deleteOutputs && safeFs.existsSync(run.groupDir)) {
+      safeFs.rmSync(run.groupDir, { recursive: true, force: true });
+    }
+    this.pipeline_runs = this.pipeline_runs.filter((candidate) => candidate.id !== runId);
+    await this.savePipelineRuns();
+  }
+
+  async savePipelineStageProfile(
+    runId: string,
+    stepId: string,
+    profile: string
+  ): Promise<PipelineRun> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    const step = run.steps.find((candidate) => candidate.id === stepId);
+    if (!step) throw new Error(`Pipeline stage ${stepId} not found.`);
+    step.profile = profile;
+    await this.savePipelineRuns();
+    return structuredClone(run);
+  }
+
+  async openPipelineOutput(runId: string): Promise<void> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    if (!safeFs.existsSync(run.groupDir)) {
+      throw new Error(`Pipeline output folder does not exist: ${run.groupDir}`);
+    }
+    const s = await getShell();
+    return s.openPath(run.groupDir);
+  }
+
+  async getPipelineRunDiskUsage(runId: string): Promise<number> {
+    const run = this.findPipelineRun(runId);
+    if (!run) throw new Error(`Pipeline run ${runId} not found.`);
+    let total = 0;
+    for (const step of run.steps) {
+      const instance = this.workflow_instances.find(
+        (candidate) => candidate.id === step.instanceId
+      );
+      if (instance) total += await this.getInstanceDiskUsage(instance);
+    }
+    return total;
+  }
+
+  getPipelineDefinitions(): Array<Record<string, unknown>> {
+    return this.catalogues.flatMap((catalogue) =>
+      (catalogue.pipelines ?? []).map((pipeline) => ({
+        catalogue: catalogue.source ?? catalogue.name,
+        catalogueName: catalogue.name,
+        name: pipeline.name,
+        description: pipeline.description,
+        checkpoint: pipeline.checkpoint,
+        steps: pipeline.steps,
+        error: pipeline.error,
+        warnings: pipeline.warnings
+      }))
+    );
   }
 
   getInstallableReposList(): IRepoVersions[] {
@@ -2950,6 +3857,7 @@ export class Collection {
             js['source'] = `${owner}/${repo}`;
             js['base_dir'] = repoPath;
             this.annotateCatalogueConfigErrors(js);
+            this.annotateCataloguePipelines(js as Catalogue);
             if (js['scheme_url']) {
               try {
                 const response = await fetch(js['scheme_url']);
@@ -3071,6 +3979,35 @@ export class Collection {
         }
       }
     }
+  }
+
+  /** Resolve and annotate catalogue pipelines without dropping the catalogue. */
+  private annotateCataloguePipelines(catalogue: Catalogue) {
+    if (!catalogue || !('pipelines' in catalogue) || catalogue.pipelines === undefined) return;
+    if (!Array.isArray(catalogue.pipelines)) {
+      console.warn(`Invalid pipelines in catalogue ${catalogue.source}: expected an array.`);
+      catalogue.pipelines = [];
+      return;
+    }
+    const annotated: CataloguePipeline[] = [];
+    for (const pipeline of catalogue.pipelines as CataloguePipeline[]) {
+      if (!pipeline || typeof pipeline !== 'object') continue;
+      try {
+        const result = validatePipelineDefinition(pipeline, catalogue as any);
+        annotated.push({
+          ...pipeline,
+          error: result.error,
+          warnings: result.warnings,
+          resolved: result.error ? undefined : result.resolved
+        });
+      } catch (err: any) {
+        annotated.push({
+          ...pipeline,
+          error: err?.message ?? 'Pipeline validation failed.'
+        });
+      }
+    }
+    catalogue.pipelines = annotated;
   }
 
   /** Record override-file load failures without dropping the whole catalogue. */
@@ -3882,6 +4819,7 @@ export class Collection {
     return cat.name;
   }
 
+  /** Catalogue pipeline plus installation readiness for the current library. */
   async getCatalogues() {
     // Max timeout of 10 seconds to wait for catalogues to be parsed
     const start = Date.now();
@@ -3889,6 +4827,31 @@ export class Collection {
       await new Promise((resolve) => setTimeout(resolve, 100));
       if (Date.now() - start > 10000) {
         return this.catalogues;
+      }
+    }
+    for (const catalogue of this.catalogues) {
+      for (const pipeline of catalogue.pipelines ?? []) {
+        const missing: NonNullable<CataloguePipeline['install']>['missing'] = [];
+        for (const step of pipeline.resolved ?? []) {
+          try {
+            this.resolveWorkflowVersion(
+              step.workflowId,
+              step.entry.version ?? 'latest'
+            );
+          } catch (err: any) {
+            missing.push({
+              stepId: step.definition.id,
+              workflow: step.workflowName,
+              repo: step.workflowId,
+              version: step.entry.version ?? 'latest',
+              reason: err?.message ?? 'Workflow is not installed.'
+            });
+          }
+        }
+        pipeline.install = {
+          ready: !pipeline.error && missing.length === 0,
+          missing
+        };
       }
     }
     return this.catalogues;

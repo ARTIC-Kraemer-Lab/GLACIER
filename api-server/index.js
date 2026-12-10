@@ -660,6 +660,91 @@ app.post('/api/create-catalogue-from-file', async (req, res) =>
   post_response(res, call(collection.createCatalogueFromFile.bind(collection), req.body.filePath))
 );
 
+app.post('/api/get-pipeline-definitions', async (req, res) =>
+  post_response(res, call(collection.getPipelineDefinitions.bind(collection)))
+);
+
+app.post('/api/list-pipeline-runs', async (req, res) =>
+  post_response(res, call(collection.listPipelineRuns.bind(collection)))
+);
+
+app.post('/api/list-runs', async (req, res) =>
+  post_response(res, call(collection.listRuns.bind(collection), req.body.opts))
+);
+
+app.post('/api/get-pipeline-run', async (req, res) =>
+  post_response(res, call(collection.getPipelineRun.bind(collection), req.body.runId))
+);
+
+app.post('/api/create-pipeline-run', async (req, res) =>
+  post_response(
+    res,
+    call(
+      collection.createPipelineRun.bind(collection),
+      req.body.catalogue,
+      req.body.name,
+      req.body.opts
+    )
+  )
+);
+
+app.post('/api/start-pipeline-run', async (req, res) =>
+  post_response(res, call(collection.startPipelineRun.bind(collection), req.body.runId))
+);
+
+app.post('/api/continue-pipeline-run', async (req, res) =>
+  post_response(
+    res,
+    call(collection.continuePipelineRun.bind(collection), req.body.runId, req.body.opts)
+  )
+);
+
+app.post('/api/cancel-pipeline-run', async (req, res) =>
+  post_response(res, call(collection.cancelPipelineRun.bind(collection), req.body.runId))
+);
+
+app.post('/api/retry-pipeline-run-from-stage', async (req, res) =>
+  post_response(
+    res,
+    call(
+      collection.retryPipelineRunFromStage.bind(collection),
+      req.body.runId,
+      req.body.stepId
+    )
+  )
+);
+
+app.post('/api/delete-pipeline-run', async (req, res) =>
+  post_response(
+    res,
+    call(collection.deletePipelineRun.bind(collection), req.body.runId, req.body.opts)
+  )
+);
+
+app.post('/api/validate-pipeline-run', async (req, res) =>
+  post_response(res, call(collection.validatePipelineRun.bind(collection), req.body.runId))
+);
+
+app.post('/api/save-pipeline-stage-profile', async (req, res) =>
+  post_response(
+    res,
+    call(
+      collection.savePipelineStageProfile.bind(collection),
+      req.body.runId,
+      req.body.stepId,
+      req.body.profile
+    )
+  )
+);
+
+app.post('/api/open-pipeline-output', async (req, res) =>
+  post_response(res, call(collection.openPipelineOutput.bind(collection), req.body.runId))
+);
+
+app.post('/api/get-pipeline-run-disk-usage', async (req, res) =>
+  post_response(res, call(collection.getPipelineRunDiskUsage.bind(collection), req.body.runId))
+);
+
 app.post('/api/get-theme', async (req, res) => {
   const manifestPath = path.join(__dirname, '../bundle/manifest.json');
   post_response(res, call(async () => {

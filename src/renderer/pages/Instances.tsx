@@ -38,6 +38,7 @@ import { WorkflowStatus } from '../../types/types';
 import { SettingsKey } from '../../types/settings';
 import MonitorPage from './Monitor/Monitor';
 import ParametersPage from './Parameters/Parameters';
+import PipelineRunPage from './Pipelines/PipelineRunPage';
 import CollectDebugDialog from '../components/CollectDebugDialog';
 function formatDiskSize(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -356,9 +357,141 @@ const InstanceAccordion = React.memo(function InstanceAccordion({
   );
 });
 
+const pipelineStatusColor = (status: string | undefined) => {
+  switch (status) {
+    case 'completed':
+      return 'success';
+    case 'running':
+      return 'info';
+    case 'waiting':
+      return 'warning';
+    case 'failed':
+      return 'error';
+    default:
+      return 'default';
+  }
+};
+
+const PipelineAccordion = React.memo(function PipelineAccordion({
+  run,
+  expanded,
+  onToggle,
+  setItem
+}: {
+  run: any;
+  expanded: boolean;
+  onToggle: (name: string | null) => void;
+  setItem: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const key = `pipeline:${run.id}`;
+  const completed = run.steps.filter((step: any) => step.status === 'completed').length;
+  const total = run.steps.length;
+  const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+  return (
+    <Accordion
+      expanded={expanded}
+      onChange={(_event, isExpanded) => onToggle(isExpanded ? key : null)}
+      sx={{ '&:before': { display: 'none' } }}
+    >
+      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%', pr: 2 }}>
+          <Chip
+            label={t(`pipeline.statuses.${run.status}`) || run.status}
+            color={pipelineStatusColor(run.status) as any}
+            size="small"
+            variant="outlined"
+            sx={{ width: 80, flexShrink: 0, fontWeight: 500 }}
+          />
+          <Typography
+            sx={{
+              width: 180,
+              flexShrink: 0,
+              fontWeight: 500,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {run.name}
+          </Typography>
+          <Typography
+            sx={{
+              width: 180,
+              flexShrink: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap'
+            }}
+            color="text.secondary"
+          >
+            {t('pipeline.badge')}
+          </Typography>
+          <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <LinearProgress
+              variant="determinate"
+              value={percent}
+              sx={{
+                flex: 1,
+                height: 8,
+                borderRadius: 4,
+                '& .MuiLinearProgress-bar': { borderRadius: 4 }
+              }}
+            />
+            <Typography variant="body2" sx={{ minWidth: 72, textAlign: 'right' }}>
+              {completed}/{total}
+            </Typography>
+            {run.status === 'waiting' && (
+              <Chip
+                size="small"
+                color="warning"
+                label={t('pipeline.awaiting-continue')}
+                sx={{ flexShrink: 0 }}
+              />
+            )}
+          </Box>
+        </Box>
+      </AccordionSummary>
+      <AccordionDetails>
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, pl: 1, pr: 1 }}>
+          <List dense>
+            {run.steps.map((step: any) => (
+              <ListItem key={step.id} disableGutters>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={pipelineStatusColor(step.status) as any}
+                  label={t(`pipeline.step-statuses.${step.status}`) || step.status}
+                  sx={{ width: 88, mr: 1 }}
+                />
+                <ListItemText primary={step.id} secondary={step.workflowName} />
+              </ListItem>
+            ))}
+          </List>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mt: 1 }}>
+            <Button variant="outlined" size="small" onClick={() => setItem(key)}>
+              {t('instances.view_details')}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => API.openPipelineOutput(run.id)}
+            >
+              {t('instances.open_output_folder')}
+            </Button>
+          </Box>
+        </Box>
+      </AccordionDetails>
+    </Accordion>
+  );
+});
+
 export default function InstancesPage({
   instancesList,
+  pipelineRuns = [],
   refreshInstancesList,
+  refreshPipelineRuns = () => {},
   logMessage,
   item,
   setItem,
@@ -520,36 +653,60 @@ export default function InstancesPage({
     }
   }, [item]);
 
+  const pipelineStageIds = useMemo(
+    () =>
+      new Set(
+        pipelineRuns.flatMap((run) =>
+          (run.steps || []).map((step: any) => step.instanceId)
+        )
+      ),
+    [pipelineRuns]
+  );
+
   const sortedList = useMemo(() => {
-    let list = instancesList;
+    const workflows = instancesList
+      .filter((entry) => !pipelineStageIds.has(entry.instance.id))
+      .map((entry) => ({
+        kind: 'workflow' as const,
+        id: entry.instance.id,
+        name: entry.name,
+        workflowName: entry.instance.workflow_version?.name ?? '',
+        status: entry.instance.status ?? '',
+        launchTime: entry.instance.launch_time ?? '',
+        instance: entry.instance
+      }));
+    const pipelines = pipelineRuns.map((run) => ({
+      kind: 'pipeline' as const,
+      id: run.id,
+      name: run.name,
+      workflowName: 'Pipeline',
+      status: run.status,
+      launchTime: run.startedAt ?? run.createdAt ?? '',
+      run
+    }));
+    let list = [...workflows, ...pipelines];
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
-      list = instancesList.filter((entry) => {
-        const status = entry.instance.status || '';
-        return (
+      list = list.filter(
+        (entry) =>
           entry.name.toLowerCase().includes(q) ||
-          entry.instance.workflow_version.name.toLowerCase().includes(q) ||
-          status.toLowerCase().includes(q)
-        );
-      });
+          entry.workflowName.toLowerCase().includes(q) ||
+          entry.status.toLowerCase().includes(q)
+      );
     }
-    return [...list].sort((a, b) => {
+    return list.sort((a, b) => {
       let cmp: number;
       if (sortBy === 'launch-date') {
-        const tA = a.instance.launch_time ?? '';
-        const tB = b.instance.launch_time ?? '';
-        cmp = tA.localeCompare(tB);
+        cmp = (a.launchTime ?? '').localeCompare(b.launchTime ?? '');
       } else {
-        const wfA = a.instance.workflow_version.name.toLowerCase();
-        const wfB = b.instance.workflow_version.name.toLowerCase();
         cmp =
-          wfA !== wfB
-            ? wfA.localeCompare(wfB)
+          a.workflowName.toLowerCase() !== b.workflowName.toLowerCase()
+            ? a.workflowName.toLowerCase().localeCompare(b.workflowName.toLowerCase())
             : a.name.toLowerCase().localeCompare(b.name.toLowerCase());
       }
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [instancesList, searchQuery, sortBy, sortDir]);
+  }, [instancesList, pipelineRuns, pipelineStageIds, searchQuery, sortBy, sortDir]);
 
   return (
     <Container sx={{ height: '100%' }}>
@@ -616,21 +773,31 @@ export default function InstancesPage({
           {/* Accordion list */}
           {sortedList.length > 0 ? (
             <Box>
-              {sortedList.map((entry) => (
-                <InstanceAccordion
-                  key={entry.name}
-                  instance={entry.instance}
-                  instanceName={entry.name}
-                  workflowName={entry.instance.workflow_version.name}
-                  refreshInstancesList={refreshInstancesList}
-                  setItem={setItem}
-                  setInitialMonitorTab={setInitialMonitorTab}
-                  handleWipeInstance={handleWipeInstance}
-                  expanded={expandedAccordion === entry.name}
-                  onToggle={setExpandedAccordion}
-                  logMessage={logMessage}
-                />
-              ))}
+              {sortedList.map((entry) =>
+                entry.kind === 'pipeline' ? (
+                  <PipelineAccordion
+                    key={`pipeline-${entry.id}`}
+                    run={entry.run}
+                    expanded={expandedAccordion === `pipeline:${entry.id}`}
+                    onToggle={setExpandedAccordion}
+                    setItem={setItem}
+                  />
+                ) : (
+                  <InstanceAccordion
+                    key={entry.name}
+                    instance={entry.instance!}
+                    instanceName={entry.name}
+                    workflowName={entry.instance!.workflow_version.name}
+                    refreshInstancesList={refreshInstancesList}
+                    setItem={setItem}
+                    setInitialMonitorTab={setInitialMonitorTab}
+                    handleWipeInstance={handleWipeInstance}
+                    expanded={expandedAccordion === entry.name}
+                    onToggle={setExpandedAccordion}
+                    logMessage={logMessage}
+                  />
+                )
+              )}
             </Box>
           ) : (
             <Container>
@@ -713,6 +880,16 @@ export default function InstancesPage({
             </DialogActions>
           </Dialog>
         </>
+      ) : item.startsWith('pipeline:') ? (
+        <PipelineRunPage
+          runId={item.slice('pipeline:'.length)}
+          instancesList={instancesList}
+          refreshInstancesList={refreshInstancesList}
+          refreshPipelineRuns={refreshPipelineRuns}
+          setItem={setItem}
+          logMessage={logMessage}
+          showHiddenParams={showHiddenParams}
+        />
       ) : draftInstance && item === draftInstance.instance.id ? (
         /* Unmaterialised workflow: nothing exists on disk yet */
         <ParametersPage

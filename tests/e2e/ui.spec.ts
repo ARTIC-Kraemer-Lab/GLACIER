@@ -255,8 +255,8 @@ test('clone a repository', async ({ page }) => {
   await expect(actionsButton).toBeEnabled({ timeout: TIMEOUT_30s });
 
   // Add repository
-  const repo_owner = 'jsbrittain';
-  const repo_name = 'workflow-runner-test-nextflow';
+  const repo_owner = 'ARTIC-Kraemer-Lab';
+  const repo_name = 'glacier-test-emit';
 
   await actionsButton.click();
   await expect(page.locator('#library-actions-menu-add-repo')).toBeVisible({

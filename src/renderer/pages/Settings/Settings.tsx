@@ -66,6 +66,8 @@ export default function SettingsPage({
   const [tabValue, setTabValue] = React.useState(0);
   const [permitParamOverride, setPermitParamOverride] = React.useState(false);
   const [rememberLastParams, setRememberLastParams] = React.useState(true);
+  const [pipelineCheckpointAsk, setPipelineCheckpointAsk] = React.useState(false);
+  const [keepRunningInBackground, setKeepRunningInBackground] = React.useState(false);
   const [alwaysShowDescriptions, setAlwaysShowDescriptions] = React.useState(true);
   const [debugDialogOpen, setDebugDialogOpen] = React.useState(false);
   const [debugSavedPath, setDebugSavedPath] = React.useState<string | null>(null);
@@ -148,6 +150,22 @@ export default function SettingsPage({
     setAlwaysShowDescriptions(value);
     API.settingsSet(SettingsKey.AlwaysShowDescriptions, value).then((result) => {
       if (!result.ok) recordSettingFailure(SettingsKey.AlwaysShowDescriptions, result);
+    });
+  };
+
+  const handlePipelineCheckpointAsk = (value) => {
+    setPipelineCheckpointAsk(value);
+    API.settingsSet(SettingsKey.PipelineCheckpointDefault, value ? 'ask' : 'auto').then(
+      (result) => {
+        if (!result.ok) recordSettingFailure(SettingsKey.PipelineCheckpointDefault, result);
+      }
+    );
+  };
+
+  const handleKeepRunningInBackground = (value) => {
+    setKeepRunningInBackground(value);
+    API.settingsSet(SettingsKey.KeepRunningInBackground, value).then((result) => {
+      if (!result.ok) recordSettingFailure(SettingsKey.KeepRunningInBackground, result);
     });
   };
 
@@ -243,6 +261,12 @@ export default function SettingsPage({
     });
     API.settingsGet(SettingsKey.AlwaysShowDescriptions).then((result) => {
       if (result.ok && typeof result.data === 'boolean') setAlwaysShowDescriptions(result.data);
+    });
+    API.settingsGet(SettingsKey.PipelineCheckpointDefault).then((result) => {
+      if (result.ok) setPipelineCheckpointAsk(result.data === 'ask');
+    });
+    API.settingsGet(SettingsKey.KeepRunningInBackground).then((result) => {
+      if (result.ok && typeof result.data === 'boolean') setKeepRunningInBackground(result.data);
     });
   }, []);
 
@@ -574,6 +598,30 @@ export default function SettingsPage({
           />
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {t('settings.always-show-descriptions-desc')}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={pipelineCheckpointAsk}
+                onChange={(_, checked) => handlePipelineCheckpointAsk(checked)}
+              />
+            }
+            label={t('settings.pipeline-checkpoint-ask')}
+          />
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('settings.pipeline-checkpoint-ask-desc')}
+          </Typography>
+          <FormControlLabel
+            control={
+              <Switch
+                checked={keepRunningInBackground}
+                onChange={(_, checked) => handleKeepRunningInBackground(checked)}
+              />
+            }
+            label={t('settings.keep-running-in-background')}
+          />
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {t('settings.keep-running-in-background-desc')}
           </Typography>
           <Typography variant="body2" sx={{ mt: 2, mb: 1, color: 'text.secondary' }}>
             {t('settings.resource-limits-desc')}

@@ -17,6 +17,11 @@ Open the **Instances** page from the left sidebar (the storage icon). It lists a
 
 The list auto-refreshes every 5 seconds.
 
+Pipeline runs also appear in the same list with a **Pipeline** badge. Opening a
+pipeline row shows its stage instances rather than a single Monitor page; see
+[pipelines](pipelines.md). Pipeline stages are not listed separately in the
+root instance list, but are reachable from the pipeline view.
+
 ## Viewing instance details
 
 Click the status icon of any instance to open its detail page. Depending on the instance status you will see either:

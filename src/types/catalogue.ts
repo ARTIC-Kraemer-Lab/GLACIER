@@ -63,6 +63,16 @@ export interface InstanceProvenance {
   /** App-managed values (outdir/store_dir) for this instance */
   managed: Record<string, unknown>;
   last_run_from?: string | null;
+  /** Scope isolating remembered parameters (manual runs vs pipeline stages) */
+  memory_scope?: string;
+  /** Pipeline context for stage instances */
+  pipeline?: {
+    runId: string;
+    stepId: string;
+    groupDir: string;
+    outputsDir?: string;
+    inputBindings?: Record<string, string>;
+  };
   /** Actionable problems (for example an unreadable catalogue config file) */
   warnings?: string[];
 }
