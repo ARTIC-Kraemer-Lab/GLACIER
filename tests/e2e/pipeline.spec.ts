@@ -103,7 +103,10 @@ test('pipeline card exposes missing workflow prerequisites', async ({ page }, te
   await expect(page.getByText(/workflow\(s\) not installed/).first()).toBeVisible({
     timeout: TIMEOUT_10s
   });
-  const install = page.getByRole('button', { name: 'Install required workflows' }).first();
+  const install = page
+    .locator('[id^="card-pipeline-"]')
+    .getByRole('button', { name: /Install/ })
+    .first();
   await expect(install).toBeVisible();
 
   await page.getByText('emit-consume (auto)', { exact: true }).click();

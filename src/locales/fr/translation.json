@@ -473,6 +473,8 @@
     },
     "delete-outputs": "Supprimer également le dossier de sortie du pipeline",
     "missing-workflows": "{{count}} workflow(s) non installé(s)",
-    "install-required": "Installer les workflows requis"
+    "install-required": "Installer les workflows requis",
+    "install": "Installer",
+    "install-tooltip": "Installer {{count}} workflow(s) requis"
   }
 }

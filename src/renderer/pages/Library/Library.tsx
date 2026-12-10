@@ -19,7 +19,8 @@ import {
   Box,
   Grid,
   Menu,
-  MenuItem
+  MenuItem,
+  Tooltip
 } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import EnvironmentStatus from './EnvironmentStatus';
@@ -668,21 +669,28 @@ function PipelineCard({
             sx={{ color: 'inherit', borderColor: 'currentColor', opacity: 0.8 }}
           />
           {canInstall && (
-            <Button
-              size="small"
-              variant="contained"
-              sx={{
-                ml: 'auto',
-                flexShrink: 0,
-                color: scheme['control-fg'] ?? undefined,
-                background: scheme['control-bg'] ?? undefined,
-                fontFamily: scheme['font-family'] ?? 'inherit',
-                fontSize: scheme['font-size'] ?? 'inherit'
-              }}
-              onClick={installMissing}
+            <Tooltip
+              title={t('pipeline.install-tooltip', { count: missing.length })}
+              arrow
             >
-              {t('pipeline.install-required')}
-            </Button>
+              <Button
+                size="small"
+                variant="contained"
+                sx={{
+                  ml: 'auto',
+                  flexShrink: 0,
+                  minWidth: 0,
+                  px: 1.25,
+                  color: scheme['control-fg'] ?? undefined,
+                  background: scheme['control-bg'] ?? undefined,
+                  fontFamily: scheme['font-family'] ?? 'inherit',
+                  fontSize: scheme['font-size'] ?? 'inherit'
+                }}
+                onClick={installMissing}
+              >
+                {t('pipeline.install')}
+              </Button>
+            </Tooltip>
           )}
         </Box>
       </Paper>

@@ -477,6 +477,8 @@
     },
     "delete-outputs": "Also delete the pipeline output folder",
     "missing-workflows": "{{count}} workflow(s) not installed",
-    "install-required": "Install required workflows"
+    "install-required": "Install required workflows",
+    "install": "Install",
+    "install-tooltip": "Install {{count}} required workflow(s)"
   }
 }
